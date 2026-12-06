@@ -1,0 +1,722 @@
+{
+  "title": "Steganografie a vodoznaky",
+  "subject": "Kybernetická bezpečnost",
+  "author": "Mgr. Filip Hanel",
+  "target_class": "4. ročník IT (maturanti)",
+  "maturita_topic": 19,
+  "estimated_minutes": 45,
+  "driving_question": "Jak lze ukrýt tajná data uvnitř běžného obrázku či zvuku, kde leží hranice mezi ochranou autorství a stegomalwarem a jak skrytý payload odhalit?",
+  "learning_objectives": [
+    "Student odliší steganografii od kryptografie a vysvětlí, proč se v praxi tajný payload nejprve šifruje a teprve poté ukrývá.",
+    "Student analyzuje roli steganografie a digitálních vodoznaků (křehkých i robustních) v triádě CIA z hlediska integrity a autorství.",
+    "Student vysvětlí souvislost mezi nedokonalostí lidských smyslů (HVS/HAS) a metodou LSB a vypočítá kapacitu 24bitového obrazu.",
+    "Student porovná steganografické techniky v multimédiích (PNG, JPEG, WAV, video) a diagnostikuje skrytý payload nástroji exiftool, binwalk a steghide."
+  ],
+  "exit_ticket": {
+    "question": "Proč je nutné před vložením tajné zprávy do obrázku metodou LSB payload nejprve zašifrovat a jak firemní síť chrání brána CDR?",
+    "options": [
+      "Šifrování chrání obsah při odhalení stegoanalýzou; CDR rekompresí obrazu bezpečně zničí skryté bity v LSB",
+      "Šifrování zmenší velikost PNG na polovinu bez ztráty pixelů; CDR blokuje všechny obrázky na webu",
+      "Bez šifrování nelze v PNG změnit nejméně významný bit; CDR hledá tajný klíč hrubou silou",
+      "Šifrování opraví ztrátovou kompresi JPEG; CDR přidá do obrázku křehký vodoznak"
+    ],
+    "correct_index": 0,
+    "answer": "A — Steganografie skrývá existenci a šifrování obsah; brána CDR (Content Disarm and Reconstruction) obraz dekóduje a znovu uloží, čímž skrytý stego-payload spolehlivě zničí."
+  },
+  "template": "op2",
+  "op2_color_scheme": "white",
+  "sources": [
+    {
+      "title": "Fridrich, J. — Steganography in Digital Media: Principles, Algorithms, and Applications",
+      "locator": "Cambridge University Press (LSB, DCT steganografie a stegoanalýza)",
+      "kind": "Odborná monografie"
+    },
+    {
+      "title": "MITRE ATT&CK — Technique T1027.003: Obfuscated Files or Information: Steganography",
+      "url": "https://attack.mitre.org/techniques/T1027/003/",
+      "locator": "Zneužití steganografie malwarem a C2 komunikací",
+      "kind": "Znalostní báze MITRE"
+    },
+    {
+      "title": "Steghide — Open-Source Steganography Documentation",
+      "url": "https://steghide.sourceforge.net/documentation.php",
+      "locator": "Manuál vkládání šifrovaných dat do obrazových a zvukových souborů",
+      "kind": "Dokumentace nástroje"
+    },
+    {
+      "title": "NIST SP 800-86 — Guide to Integrating Forensic Techniques into Incident Response",
+      "url": "https://csrc.nist.gov/pubs/sp/800/86/final",
+      "locator": "Analýza skrytých dat, metadat a integrity důkazů",
+      "kind": "Standard NIST"
+    }
+  ],
+  "slides": [
+    {
+      "id": "stego-objectives",
+      "title": "Cíle lekce a klíčová otázka",
+      "type": "objectives",
+      "role": "concept",
+      "content": {
+        "objectives": {
+          "intro": "Po skončení dnešní 45minutové lekce dokážeš:",
+          "items": [
+            {
+              "text": "Odlišit steganografii od kryptografie a zdůvodnit nutnost šifrovat payload před ukrytím.",
+              "bloom": "porozumění"
+            },
+            {
+              "text": "Analyzovat roli steganografie a digitálních vodoznaků (křehkých i robustních) v triádě CIA.",
+              "bloom": "analýza"
+            },
+            {
+              "text": "Vysvětlit princip metody LSB na základě limitů lidských smyslů (HVS/HAS) a vypočítat kapacitu obrazu.",
+              "bloom": "aplikace"
+            },
+            {
+              "text": "Porovnat nosiče (PNG, JPEG, WAV, video) a diagnostikovat skrytá data nástroji exiftool, binwalk a steghide.",
+              "bloom": "hodnocení"
+            }
+          ],
+          "driving_question": "Jak lze ukrýt tajná data uvnitř běžného obrázku či zvuku, kde leží hranice mezi ochranou autorství a stegomalwarem a jak skrytý payload odhalit?"
+        }
+      },
+      "speaker_notes": {
+        "timing": "2 min",
+        "class_question": "Rychlá vstupní otázka: Myslíte si, že stačí data skrýt do obrázku, nebo je musíme předem i zašifrovat?",
+        "common_mistake": "Studenti vnímají steganografii jako „náhradu“ kryptografie.",
+        "model_answer": "Vždy kombinujeme obojí: steganografie skrývá existenci zprávy, kryptografie (AES-256) chrání její obsah i při odhalení nosiče."
+      }
+    },
+    {
+      "id": "stego-1",
+      "title": "Definice steganografie a zásadní rozdíl oproti kryptografii",
+      "type": "table",
+      "role": "concept",
+      "content": {
+        "bullet_points": [
+          "<strong>Steganografie</strong> (řec. <em>steganos</em> = skrytý, <em>graphein</em> = psát) ukrývá <strong>existenci zprávy</strong> v krycím médiu (<em>Cover → Stego-médium</em>).",
+          "<strong>Obrana do hloubky:</strong> Tajný payload nejprve <strong>zašifrujeme (AES-256)</strong> a teprve šifrový text vložíme do nosiče."
+        ],
+        "table": {
+          "headers": [
+            "Kritérium",
+            "Kryptografie (Šifrování)",
+            "Steganografie (Ukrytí)"
+          ],
+          "rows": [
+            [
+              "Co přesně skrývá?",
+              "Obsah zprávy (pseudonáhodně vypadající šifrový text)",
+              "Samotnou existenci zprávy v běžném souboru"
+            ],
+            [
+              "Co vidí útočník na síti?",
+              "Jasně vidí, že probíhá šifrovaná komunikace",
+              "Vidí běžnou fotografii nebo zvukový soubor"
+            ],
+            [
+              "Kdy ochrana selže?",
+              "Když útočník odhalí klíč nebo prolomí šifru",
+              "Už ve chvíli, kdy stegoanalýza odhalí přítomnost dat"
+            ],
+            [
+              "Ideální spojení v praxi",
+              "AES-256-GCM zašifruje tajný payload",
+              "Stego-algoritmus s klíčem rozptýlí bity do nosiče"
+            ]
+          ]
+        }
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Proč novinář v cenzurovaném režimu nepoužije jen samotné PGP/AES šifrování e-mailu, ale sáhne i po steganografii?",
+        "common_mistake": "Studenti považují steganografii za náhradu šifrování a vkládají do obrázku čistý otevřený text.",
+        "model_answer": "Samotný šifrovaný e-mail vzbudí pozornost cenzora a může být zablokován; běžná fotografie pozornost nebudí, ale uvnitř musí být payload pro jistotu i zašifrovaný."
+      }
+    },
+    {
+      "id": "stego-2",
+      "title": "Historie steganografie: Od antických kurýrů po laserové tiskárny",
+      "type": "blocks",
+      "role": "concept",
+      "content": {
+        "blocks_style": "timeline",
+        "blocks": [
+          {
+            "icon": "pen",
+            "tone": "neutral",
+            "badge": "5. stol. př. n. l.",
+            "title": "Antické Řecko (Hérodotos)",
+            "text": "Démaratos varoval Spartu zápisem do dřeva pod voskem; Histiaios vytetoval zprávu na hlavu otroka a počkal, až dorostou vlasy."
+          },
+          {
+            "icon": "file",
+            "tone": "info",
+            "badge": "1499–19. stol.",
+            "title": "Renesance a novověk: Trithemius a inkousty",
+            "text": "Johannes Trithemius sepsal Steganographii (1499). Využívaly se akrostichy, Cardanova mřížka i neviditelné inkousty."
+          },
+          {
+            "icon": "eye",
+            "tone": "primary",
+            "badge": "20. století",
+            "title": "Fotografické mikrotečky (Microdots)",
+            "text": "Zpravodajské služby za 2. světové a studené války zmenšovaly dokumenty na 1mm mikrotečku nalepenou místo tečky v dopise."
+          },
+          {
+            "icon": "cpu",
+            "tone": "warning",
+            "badge": "Současnost",
+            "title": "Hardware tiskáren: Žluté mikrotečky (MIC)",
+            "text": "Barevné laserové tiskárny tisknou matici žlutých teček kódující datum, čas a sériové číslo zařízení pro forenzní dohledání."
+          }
+        ]
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Proč barevné laserové tiskárny používají pro identifikační mikrotečky (MIC) právě žlutou barvu na bílém papíře?",
+        "common_mistake": "Studenti si myslí, že steganografie vznikla až s příchodem digitálních fotografií.",
+        "model_answer": "Lidské oko má nejnižší kontrastní citlivost na drobný žlutý bod na bílém podkladu, zatímco pod modrým nebo UV světlem v laboratoři žluté tečky ostře vystoupí."
+      }
+    },
+    {
+      "id": "stego-3",
+      "title": "Steganografie v triádě CIA: Utajení kanálu i strážce integrity",
+      "type": "table",
+      "role": "concept",
+      "content": {
+        "bullet_points": [
+          "Podle způsobu nasazení míří steganografie v triádě <strong>CIA</strong> na dva odlišné cíle: <strong>Důvěrnost</strong> a <strong>Integritu</strong>.",
+          "<strong>Křehké vodoznaky (Fragile)</strong> chrání <strong>Integritu (I)</strong> — i drobná retuš či ořez fotky vodoznak poruší.",
+          "<strong>Robustní vodoznaky (Robust)</strong> přežijí kompresi i změnu rozlišení a prokazují <strong>autorství a původ</strong>."
+        ],
+        "table": {
+          "headers": [
+            "Oblast steganografie",
+            "Cíl v triádě CIA",
+            "Praktický dopad a ověření"
+          ],
+          "rows": [
+            [
+              "Skrytý komunikační kanál",
+              "Confidentiality (Důvěrnost + utajení metadat)",
+              "Utají samotný fakt, že strany spolu citlivě komunikují"
+            ],
+            [
+              "Křehký vodoznak (Fragile)",
+              "Integrity (Integrita a neporušenost záznamu)",
+              "Odhalí fotomontáž, deepfake úpravu či zásah do důkazu"
+            ],
+            [
+              "Robustní vodoznak (Robust)",
+              "Autenticita původu a ochrana vlastnictví",
+              "Přežije ořez i JPEG kompresi; prokáže autora či AI původ"
+            ]
+          ]
+        }
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Pojišťovna zkoumá fotografii havarovaného auta kvůli podezření z vyretušování starého poškození. Pomůže jí robustní, nebo křehký vodoznak z fotoaparátu?",
+        "common_mistake": "Studenti spojují steganografii výhradně se špionáží a přehlížejí její roli v ověřování integrity multimédií.",
+        "model_answer": "Křehký (fragile) vodoznak — v místě retuše dojde k porušení vodoznaku, což přesně lokalizuje zmanipulovanou oblast snímku."
+      }
+    },
+    {
+      "id": "stego-4",
+      "title": "Uplatnění v praxi: Vodoznaky, ochrana autorství a původ obsahu",
+      "type": "blocks",
+      "role": "concept",
+      "content": {
+        "bullet_points": [
+          "Digitální vodoznaky se ukládají do <strong>dat multimédií</strong> (obraz, zvuk, video) — na rozdíl od fyzických prvků bankovek."
+        ],
+        "blocks_style": "grid",
+        "blocks": [
+          {
+            "icon": "copyright",
+            "tone": "primary",
+            "badge": "Autorství",
+            "title": "Digitální vodoznak (Watermarking)",
+            "text": "Neviditelná značka ve frekvenčním spektru obrazu či zvuku (fotobanky, TV vysílání a označování AI obsahu SynthID)."
+          },
+          {
+            "icon": "fingerprint",
+            "tone": "info",
+            "badge": "Sledování úniků",
+            "title": "Fingerprinting (otisk kopie)",
+            "text": "Každá kopie pro recenzenta nese unikátní skryté ID. Při úniku na internet distributor přesně dohledá původce."
+          },
+          {
+            "icon": "activity",
+            "tone": "success",
+            "badge": "Integrita",
+            "title": "Medicína a průmyslová data",
+            "text": "Zápis ID pacienta a kontrolního hashe přímo do dat RTG/CT snímků (DICOM) brání záměně nálezu při ztrátě hlavičky."
+          },
+          {
+            "icon": "music",
+            "tone": "warning",
+            "badge": "Audio & Video",
+            "title": "DRM a vysílací monitoring",
+            "text": "Automatické měření sledovanosti a licencí rádií či streamů pomocí neslyšitelných značek přímo ve zvukové stopě."
+          }
+        ]
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Jaký je rozdíl mezi digitálním vodoznakem (watermarking) a digitálním otiskem kopie (fingerprinting)?",
+        "common_mistake": "Studenti oba pojmy zaměňují, případně míchají digitální vodoznak s fyzickým vodoznakem v papíru bankovky.",
+        "model_answer": "Vodoznak je stejný pro všechny kopie a určuje autora/vlastníka díla; fingerprinting vkládá unikátní identifikátor konkrétního příjemce do každé vydané kopie."
+      }
+    },
+    {
+      "id": "stego-5",
+      "title": "Zneužití: Kyberkriminalita, stegomalware a exfiltrace dat",
+      "type": "network_topology",
+      "layout": "split",
+      "role": "concept",
+      "content": {
+        "bullet_points": [
+          "<strong>Stegomalware (MITRE T1027.003):</strong> Loader stáhne PNG banner z webu, vyextrahuje zašifrovaný skript z LSB a spustí jej v RAM.",
+          "<strong>Skrytý C2 kanál:</strong> Botnet přijímá příkazy ukryté v obrázcích na veřejných službách a obchází tak síťové IDS/IPS sondy.",
+          "<strong>Data Exfiltration:</strong> Útočník zakóduje citlivou databázi do produktových fotek a vynese ji bez povšimnutí <strong>DLP</strong>."
+        ],
+        "diagram": {
+          "kind": "flow_state",
+          "direction": "TD",
+          "title": "Řetězec stegomalwaru a obrana SOC",
+          "nodes": [
+            {
+              "id": "p",
+              "label": "Tajný payload",
+              "sublabel": "AES-256 skript",
+              "role": "state",
+              "tone": "danger"
+            },
+            {
+              "id": "s",
+              "label": "Stego-vložení",
+              "sublabel": "Cover PNG (LSB)",
+              "role": "process",
+              "tone": "warning"
+            },
+            {
+              "id": "m",
+              "label": "Stego-médium",
+              "sublabel": "Veřejný web / CDN",
+              "role": "server",
+              "tone": "info"
+            },
+            {
+              "id": "r",
+              "label": "Malware loader",
+              "sublabel": "Obchází AV / DLP",
+              "role": "client",
+              "tone": "danger"
+            },
+            {
+              "id": "f",
+              "label": "Stegoanalýza SOC",
+              "sublabel": "Statistika / CDR",
+              "role": "process",
+              "tone": "success"
+            }
+          ],
+          "edges": [
+            {
+              "id": "e1",
+              "from": "p",
+              "to": "s",
+              "label": "Šifrování",
+              "tone": "danger"
+            },
+            {
+              "id": "e2",
+              "from": "s",
+              "to": "m",
+              "label": "Stego-klíč",
+              "tone": "warning"
+            },
+            {
+              "id": "e3",
+              "from": "m",
+              "to": "r",
+              "label": "Stažení PNG",
+              "tone": "danger"
+            },
+            {
+              "id": "e4",
+              "from": "m",
+              "to": "f",
+              "label": "Detekce / CDR",
+              "style": "dashed",
+              "tone": "success"
+            }
+          ],
+          "steps": [
+            {
+              "label": "1. Příprava payloadu",
+              "description": "Škodlivý skript se zašifruje (AES-256), aby neobsahoval čitelné signatury",
+              "activeNodes": [
+                "p",
+                "s"
+              ],
+              "activeEdges": [
+                "e1"
+              ]
+            },
+            {
+              "label": "2. Vložení do nosiče",
+              "description": "Bity se rozptýlí do LSB nevinného PNG obrázku a nahrají na veřejný web",
+              "activeNodes": [
+                "s",
+                "m"
+              ],
+              "activeEdges": [
+                "e2"
+              ]
+            },
+            {
+              "label": "3. Stažení a spuštění",
+              "description": "Loader na stanici stáhne PNG bez alertu AV/DLP a vyextrahuje kód do RAM",
+              "activeNodes": [
+                "m",
+                "r"
+              ],
+              "activeEdges": [
+                "e3"
+              ]
+            },
+            {
+              "label": "4. Obrana SOC a CDR",
+              "description": "Brána CDR obraz rekomprimuje (zničí LSB) a SOC hlídá statistické anomálie",
+              "activeNodes": [
+                "m",
+                "f"
+              ],
+              "activeEdges": [
+                "e4"
+              ]
+            }
+          ]
+        }
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Proč běžný firemní proxy server s antivirem nezachytí škodlivý skript ukrytý v PNG obrázku?",
+        "common_mistake": "Studenti předpokládají, že antivir automaticky zkoumá všechny LSB kombinace každého obrázku na webu.",
+        "model_answer": "Obrázek má platnou PNG hlavičku a neobsahuje žádný spustitelný PE kód; rozbalení každého obrázku všemi stego-metodami v reálném čase není možné — proto se na bráně nasazuje sanitizace CDR."
+      }
+    },
+    {
+      "id": "stego-6",
+      "title": "Slabiny lidských smyslů a druhy počítačové steganografie",
+      "type": "blocks",
+      "role": "concept",
+      "content": {
+        "blocks_style": "list",
+        "blocks": [
+          {
+            "icon": "eye",
+            "tone": "primary",
+            "title": "Slabiny lidského zraku (HVS)",
+            "text": "24bitový RGB pixel nabízí 16,7 mil. barev; změnu jasu o ±1 (např. R: 142 → 143) oko nerozliší — nejméně citlivé je na modrou složku a hrany."
+          },
+          {
+            "icon": "ear",
+            "tone": "info",
+            "title": "Slabiny lidského sluchu (HAS)",
+            "text": "Psychoakustické maskování: silný tón překryje slabší sousední frekvenci a ucho nevnímá drobné posuny fáze ani nepatrnou ozvěnu."
+          },
+          {
+            "icon": "file-check",
+            "tone": "warning",
+            "title": "Textová a síťová steganografie",
+            "text": "V textu se využívají neviditelné znaky Zero-Width či koncové mezery; v sítích neobsazená pole hlaviček TCP/IP nebo časování paketů."
+          },
+          {
+            "icon": "image",
+            "tone": "success",
+            "title": "Prostorová vs. frekvenční doména",
+            "text": "Prostorová doména mění přímo bity pixelů či vzorků (LSB v PNG/WAV); frekvenční doména upravuje DCT koeficienty (JPEG, MP3)."
+          }
+        ]
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Kde ve fotografii krajiny se skrytá data prozradí nejsnáze — v korunách stromů, nebo na čistě modré obloze?",
+        "common_mistake": "Studenti vkládají bity rovnoměrně i do jednobarevných ploch, kde umělý šum okamžitě odhalí statistika.",
+        "model_answer": "Na jednolité obloze — přirozeně hladká plocha získá podezřelý zrnitý šum; moderní adaptivní algoritmy (např. S-UNIWARD) proto zapisují pouze do texturovaných hran."
+      }
+    },
+    {
+      "id": "stego-7",
+      "title": "Metoda LSB (Least Significant Bit) na bitové úrovni",
+      "type": "code_walkthrough",
+      "layout": "split",
+      "role": "demo",
+      "content": {
+        "bullet_points": [
+          "<strong>Princip LSB:</strong> V každém bajtu složky <code>R, G, B</code> přepíšeme poslední bit s váhou <code>2⁰ = 1</code> bitem tajné zprávy.",
+          "<strong>Kapacita Full HD PNG (1920 × 1080):</strong> 3 bity/px → <code>2 073 600 × 3 / 8 = 777 600 B (≈ 759 KiB)</code>.",
+          "<strong>Pozor na kompresi:</strong> Ztrátové <code>JPEG</code>/<code>MP3</code> naivní LSB okamžitě zničí — LSB vyžaduje bezeztrátové <code>PNG</code>, <code>BMP</code> či <code>WAV</code>."
+        ],
+        "code": {
+          "language": "python",
+          "highlight_lines": "5-6,8-9",
+          "steps": [
+            {
+              "lines": "1-3",
+              "label": "9 bajtů RGB a 8 bitů znaku \"A\""
+            },
+            {
+              "lines": "5-6",
+              "label": "Maska 0xFE a zápis LSB bitu"
+            },
+            {
+              "lines": "8-9",
+              "label": "Extrakce bitu 0 pomocí (b & 1)"
+            }
+          ],
+          "bug_hunt": {
+            "bug_lines": "6",
+            "hint": "Co by se stalo s maskou 0xFF místo 0xFE, nebo po uložení do JPEG?",
+            "fix_explanation": "Maska 0xFF nevynuluje LSB (nelze zapsat bit 0 přes 1). Uložení do JPEG navíc přepočítá DCT bloky a všechny LSB bity nenávratně zničí."
+          },
+          "snippet": "# Znak \"A\" (ASCII 65 = 01000001) do LSB\nkanaly = [142, 201, 55, 88, 19, 240, 100, 64, 128]\nbity = [int(b) for b in format(ord(\"A\"), \"08b\")]\n\nfor i, bit in enumerate(bity):\n    kanaly[i] = (kanaly[i] & 0xFE) | bit\n\ntajne = \"\".join(str(b & 1) for b in kanaly[:8])\nprint(\"Znak:\", chr(int(tajne, 2)))"
+        }
+      },
+      "speaker_notes": {
+        "timing": "4 min",
+        "class_question": "O kolik se maximálně změní desítková hodnota barevného kanálu po operaci (kanal & 0xFE) | bit?",
+        "common_mistake": "Studenti zapomínají násobit počet pixelů 3 kanály (RGB) nebo dělit osmi při převodu bitů na bajty.",
+        "model_answer": "Nejvýše o ±1 (např. 142 zůstane 142 při bitu 0, nebo se změní na 143 při bitu 1). Pro Full HD: 1920 × 1080 × 3 / 8 = 777 600 B (≈ 759 KiB)."
+      }
+    },
+    {
+      "id": "stego-sim",
+      "title": "Simulace: LSB inspektor, bitové roviny a JPEG",
+      "type": "embed",
+      "layout": "focus_media",
+      "role": "demo",
+      "content": {
+        "bullet_points": [
+          "Vlož tajnou zprávu do LSB, přepni z <strong>Bit 7 (MSB)</strong> na <strong>Bit 0 (LSB)</strong> pro vizuální stegoanalýzu a otestuj dopad <strong>JPEG komprese</strong>."
+        ],
+        "embed": {
+          "url": "/simulations/stego-lsb-inspector.html",
+          "title": "Simulace: LSB Steganografie, Bitové roviny a JPEG komprese"
+        }
+      },
+      "speaker_notes": {
+        "timing": "4 min",
+        "class_question": "Sledujte plochu modré oblohy při přepnutí na Bit 0 (LSB): proč skrytá data okamžitě vystoupí, zatímco v normálním RGB pohledu nic nevidíme?",
+        "common_mistake": "Studenti věří, že po odeslání stego-obrázku přes chat (WhatsApp) zůstane alespoň část LSB zprávy čitelná.",
+        "model_answer": "V hladké obloze má čistý cover rovnoměrnou 0. bitovou rovinu, zatímco payload přidá pseudonáhodný šum. Kliknutím na Simulovat JPEG kompresi se BER zvedne k ~50 % a zpráva je zcela zničena."
+      }
+    },
+    {
+      "id": "stego-8",
+      "title": "Ukázky steganografie v multimédiích: Obraz, zvuk a video",
+      "type": "table",
+      "role": "concept",
+      "content": {
+        "bullet_points": [
+          "Každé multimédium nabízí jiný kompromis mezi <strong>kapacitou</strong>, <strong>neviditelností</strong> a <strong>odolností proti přeuložení</strong>.",
+          "Chatovací aplikace (WhatsApp) ve standardním režimu obrázek překomprimují do JPEG a <strong>zničí LSB</strong> — nutné posílat jako <em>soubor</em>."
+        ],
+        "table": {
+          "headers": [
+            "Multimédium / Formát",
+            "Použitá technika ukrytí",
+            "Kapacita a odolnost v praxi"
+          ],
+          "rows": [
+            [
+              "Bezeztrátový obraz (PNG, BMP)",
+              "Přepis LSB v RGB kanálech pixelů",
+              "Teor. max 3 b/px (12,5 %); zničí ji ořez i převod na JPEG"
+            ],
+            [
+              "Ztrátový obraz (JPEG)",
+              "Modifikace kvantizovaných DCT koeficientů (Steghide, F5)",
+              "Nižší kapacita (< 5 % souboru), ale přežije formát JPEG"
+            ],
+            [
+              "Nekomprimovaný zvuk (WAV, FLAC)",
+              "LSB 16bitových PCM vzorků, fázové nebo echo kódování",
+              "Při 44,1 kHz stereo ~11 kB/s (1 LSB); ucho slyší jen tichý šum"
+            ],
+            [
+              "Video a kontejnery (MP4, MKV)",
+              "Pohybové vektory H.264/H.265, audio stopa nebo data za EOF",
+              "Vysoká kapacita díky toku snímků; data za EOF odhalí binwalk"
+            ]
+          ]
+        }
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Proč primitivní trik slepení ZIP archivu za konec JPG souboru (cat foto.jpg tajne.zip > vystup.jpg) není skutečná bezpečná steganografie?",
+        "common_mistake": "Studenti tento populární trik z internetu považují za plnohodnotnou steganografii.",
+        "model_answer": "Data leží až za ukončovací značkou JPEGu (FF D9); soubor je podezřele velký a nástroj binwalk nebo forenzní skener přilepený ZIP odhalí během zlomku sekundy."
+      }
+    },
+    {
+      "id": "stego-checkpoint",
+      "title": "Formativní checkpoint: Kapacita LSB a přenos přes WhatsApp",
+      "type": "checkpoint",
+      "role": "checkpoint",
+      "content": {
+        "checkpoint": {
+          "question": "Jaká je teoretická maximální kapacita 1-bit LSB u 24bitového RGB PNG obrázku 640 × 480 px a co se se zprávou stane při standardním odeslání přes WhatsApp?",
+          "options": [
+            "115 200 B (≈ 112,5 KiB); standardní odeslání přes WhatsApp zprávu zničí JPEG rekompresí",
+            "307 200 B (≈ 300 KiB); WhatsApp přenese všechny bity beze změny díky E2E šifrování",
+            "38 400 B (≈ 37,5 KiB); WhatsApp zachová alespoň první polovinu znaků v červeném kanálu",
+            "921 600 B (≈ 900 KiB); WhatsApp převede obrázek na BMP a kapacita se nezmění"
+          ],
+          "correct_index": 0,
+          "correct_answer": "A — 115 200 B (≈ 112,5 KiB) a zničení zprávy ztrátovou rekompresí",
+          "explanation": "640 × 480 = 307 200 pixelů × 3 kanály (R, G, B) = 921 600 bitů / 8 = přesně 115 200 B (≈ 112,5 KiB). End-to-end šifrování WhatsAppu nebrání tomu, aby aplikace obrázek před odesláním přeuložila do ztrátového JPEG, čímž LSB zničí."
+        }
+      },
+      "speaker_notes": {
+        "timing": "2 min",
+        "class_question": "Spočítejte nejprve z hlavy: 640 × 480 × 3 / 8. Proč E2E šifrování WhatsAppu (možnost B) LSB zprávu nezachrání?",
+        "common_mistake": "Studenti zapomenou vydělit 8 (vyjde jim 921 600) nebo si pletou E2E šifrování přenosu se zachováním bezeztrátového formátu.",
+        "model_answer": "640 × 480 = 307 200 px; 307 200 × 3 / 8 = 115 200 B (≈ 112,5 KiB). Aplikace obrázek zkomprimuje ještě před zašifrováním přenosu, pokud se nepošle jako Dokument/Soubor."
+      }
+    },
+    {
+      "id": "stego-9",
+      "title": "Nástroje v Linuxu: steghide, exiftool, binwalk a zsteg",
+      "type": "terminal_output",
+      "layout": "split",
+      "role": "demo",
+      "content": {
+        "bullet_points": [
+          "Nástroj <code>steghide</code> vkládá data do <code>JPEG</code>/<code>BMP</code>/<code>WAV</code> a ve výchozím nastavení je šifruje pomocí <code>rijndael-128</code> (AES-128, CBC).",
+          "Forenzní kontrola: metadata (<code>exiftool</code>), vnořené hlavičky za <code>FF D9</code> (<code>binwalk</code>) a bitové roviny <strong>PNG/BMP</strong> (<code>zsteg</code>)."
+        ],
+        "terminal": {
+          "command": "steghide embed -cf kvetina.jpg -ef klice.txt -p \"SilneHeslo!\" && steghide info kvetina.jpg -p \"SilneHeslo!\"",
+          "prediction_prompt": "Jakou výchozí šifrou je payload chráněn a co vypíše steghide info, pokud neznáme heslo?",
+          "reveal_output": true,
+          "output": "embedding \"klice.txt\" in \"kvetina.jpg\"... done\n\"kvetina.jpg\":\n  format: jpeg\n  capacity: 14.2 KB\n  embedded file \"klice.txt\":\n    size: 642.0 Byte\n    encrypted: rijndael-128, cbc\n    compressed: yes",
+          "highlight_patterns": [
+            {
+              "pattern": "rijndael-128, cbc",
+              "label": "Výchozí AES-128 CBC",
+              "tone": "success"
+            },
+            {
+              "pattern": "capacity: 14.2 KB",
+              "label": "DCT kapacita JPEG",
+              "tone": "info"
+            },
+            {
+              "pattern": "compressed: yes",
+              "label": "Automatická komprese",
+              "tone": "primary"
+            }
+          ],
+          "flag_anatomy": [
+            {
+              "flag": "-cf kvetina.jpg",
+              "meaning": "Cover file — vstupní krycí soubor (JPEG/BMP/WAV)"
+            },
+            {
+              "flag": "-ef klice.txt",
+              "meaning": "Embed file — tajný soubor ke skrytí"
+            },
+            {
+              "flag": "-p \"SilneHeslo!\"",
+              "meaning": "Heslo pro AES šifrování i pseudonáhodné rozmístění bitů"
+            }
+          ]
+        }
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Co se dozví forenzní analytik, když spustí steghide info kvetina.jpg bez znalosti hesla? A proč nelze na tento JPEG použít zsteg?",
+        "common_mistake": "Studenti spouštějí zsteg na JPEG soubory nebo se domnívají, že steghide info vypíše název skrytého souboru i bez hesla.",
+        "model_answer": "Bez hesla steghide nezobrazí ani název klice.txt, protože šifruje i hlavičku payloadu. Nástroj zsteg analyzuje LSB roviny bezeztrátových PNG/BMP, nikoliv DCT koeficienty JPEG."
+      }
+    },
+    {
+      "id": "stego-lab",
+      "title": "Laboratorní úkol (Mini-CTF): Forenzní analýza podezřelého obrázku",
+      "type": "lab_task",
+      "role": "practice",
+      "content": {
+        "lab_task": {
+          "goal": "Odhal skrytý komentář, ověř data za značkou FF D9 a vyextrahuj tajnou vlajku z důkazního souboru.",
+          "environment": "Izolovaný Linux Lab VM · složka ~/lab-stego/dukaz.jpg",
+          "time_minutes": 4,
+          "steps": [
+            "Zkontroluj EXIF metadata obrázku příkazem exiftool ~/lab-stego/dukaz.jpg (hledej nápovědu v poli Comment).",
+            "Ověř, zda za koncem JPEG (FF D9) neleží přilepený archiv: binwalk ~/lab-stego/dukaz.jpg.",
+            "Vyextrahuj skrytý soubor ze stego-nosiče pomocí hesla z EXIF: steghide extract -sf ~/lab-stego/dukaz.jpg.",
+            "Zobraz získaný obsah příkazem cat flag.txt a zapiš formát ochrany payloadu."
+          ],
+          "verification_command": "exiftool dukaz.jpg && binwalk dukaz.jpg && steghide extract -sf dukaz.jpg",
+          "expected_result": "Nalezeno heslo v EXIF Comment, žádný ZIP za FF D9, úspěšně extrahován soubor flag.txt se školní vlajkou."
+        }
+      },
+      "speaker_notes": {
+        "timing": "4 min",
+        "class_question": "V jakém pořadí je nejefektivnější zkoumat neznámý obrázek v CTF nebo forenzní analýze a proč začínáme exiftool a binwalkem?",
+        "common_mistake": "Studenti ihned zkoušejí lámat heslo steghide slovníkem, aniž by se podívali do EXIF metadat nebo za EOF.",
+        "model_answer": "Vždy postupujeme od nejrychlejších strukturálních kontrol (file, exiftool, strings, binwalk pro EOF) ke specializované stegoanalýze (zsteg pro PNG/BMP, steghide/stegseek pro JPEG)."
+      }
+    },
+    {
+      "id": "stego-10",
+      "title": "Stegoanalýza a obrana: Správná praxe vs. Časté chyby",
+      "type": "blocks",
+      "role": "summary",
+      "content": {
+        "bullet_points": [
+          "<strong>Stegoanalýza</strong> odhaluje skrytá data kontrolou hashe, dat za <code>IEND</code>/<code>FF D9</code>, 0. bitové roviny a Chi-square/RS testů."
+        ],
+        "blocks_style": "dos_donts",
+        "blocks": [
+          {
+            "icon": "check",
+            "tone": "success",
+            "badge": "DO · Obrana a praxe",
+            "title": "Bezpečné postupy v praxi",
+            "text": "Opatření pro legitimní nasazení i obranu sítě:",
+            "items": [
+              "Payload vždy nejprve zašifrovat (AES-256-GCM) a poté vložit do nosiče",
+              "Nasadit bránu CDR (dekódování, smazání EXIF/EOF a rekomprese obrazu)",
+              "Ve forenzní analýze kombinovat exiftool, binwalk, LSB a statistiku",
+              "Volit křehké vodoznaky pro integritu a robustní pro autorství"
+            ]
+          },
+          {
+            "icon": "alert",
+            "tone": "danger",
+            "badge": "DON’T · Chyby a mýty",
+            "title": "Rizikové omyly v praxi",
+            "text": "Chyby vedoucí k odhalení dat či průniku malwaru:",
+            "items": [
+              "Spoléhat na klasický signaturový AV proti stegomalwaru v PNG",
+              "Vkládat nezašifrovaný text do LSB s představou utajení",
+              "Považovat slepení ZIP archivu za značku FF D9 za bezpečné ukrytí",
+              "Zaplnit > 5 % kapacity bez adaptivního výběru textur (odhalí Chi-square)"
+            ]
+          }
+        ]
+      },
+      "speaker_notes": {
+        "timing": "2 min",
+        "class_question": "Jak technicky zneškodní firemní brána CDR případný stegomalware v nahrávaných profilových fotkách, aniž by znala heslo útočníka?",
+        "common_mistake": "Studenti navrhují zakázat všechny obrázky na webu nebo zkoušet lámat klíč každého souboru na proxy.",
+        "model_answer": "Brána CDR dekóduje obrázek na čistou bitmapu, zahodí metadata EXIF i data za EOF (FF D9 / IEND), mírně jej přeškáluje a znovu uloží — skryté bity v LSB se tím spolehlivě přepíší."
+      }
+    }
+  ]
+}
