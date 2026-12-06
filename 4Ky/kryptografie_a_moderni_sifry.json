@@ -1,0 +1,880 @@
+{
+  "title": "Kryptografie a moderní šifry",
+  "subject": "Kybernetická bezpečnost",
+  "author": "Mgr. Filip Hanel",
+  "target_class": "4. ročník IT (maturanti)",
+  "maturita_topic": 19,
+  "estimated_minutes": 45,
+  "driving_question": "Jak moderní kryptografie zaručí, že citlivá data na síti i na disku nikdo nepřečte ani nezmění — a proč samotné šifrování bez autentizace nestačí?",
+  "learning_objectives": [
+    "Student odliší šifrování od kódování a hašování, vysvětlí Kerckhoffsův princip a zařadí AEAD do triády CIA.",
+    "Student porovná symetrické šifry (AES, ChaCha20) s asymetrickými (RSA, ECC) a vybere vhodný nástroj pro praxi.",
+    "Student ověří certifikát X.509 v OpenSSL a vytvoří SSH klíč Ed25519 se správným nastavením oprávnění.",
+    "Student posoudí bezpečnost kryptografické konfigurace (TLS 1.3, PKI, PQC) podle metodiky úřadu NÚKIB v4.1."
+  ],
+  "exit_ticket": {
+    "question": "Která kryptografická sada plně odpovídá metodice úřadu NÚKIB (v4.1) pro přenos dat, šifrování disku a ukládání hesel?",
+    "options": [
+      "TLS 1.3 (ECDHE + ML-KEM, AES-256-GCM), disk AES-256-XTS, hesla Argon2id se solí ≥ 128 b",
+      "TLS 1.2 s RSA-2048 a AES-128-ECB, disk AES-CBC bez MAC, hesla SHA-256 bez soli",
+      "Base64 token v HTTPS hlavičce, disk 7-Zip AES-CBC, hesla MD5 se statickou solí",
+      "Samotný TCP 3-Way Handshake na portu 443, self-signed certifikát a heslo v SHA-1"
+    ],
+    "correct_index": 0,
+    "answer": "A — TLS 1.3 s AEAD šifrou AES-256-GCM a hybridní výměnou klíčů, AES-256-XTS pro disky a Argon2id s unikátní solí ≥ 128 b pro hesla splňují požadavky úřadu NÚKIB v4.1."
+  },
+  "template": "op2",
+  "op2_color_scheme": "white",
+  "sources": [
+    {
+      "title": "NÚKIB: Minimální požadavky na kryptografické algoritmy (verze 4.1, 2026)",
+      "url": "https://portal.nukib.gov.cz/storage/uploads/2026/03/04/doporuceni-kryptograficka-bezpecnost-v4-1_uid_69a8216e3deb1.pdf",
+      "locator": "Kapitoly 2–6 (Symetrické, asymetrické, PQC a hašovací algoritmy)",
+      "kind": "Metodika NÚKIB"
+    },
+    {
+      "title": "NÚKIB: Kvantová hrozba a kvantově odolná kryptografie (Příloha v2)",
+      "url": "https://nukib.gov.cz/download/uredni_deska/Minimalni_pozadavky_Priloha_v2_FINAL.pdf",
+      "locator": "Přechod na PQC a hybridní schémata",
+      "kind": "Metodika NÚKIB"
+    },
+    {
+      "title": "IETF RFC 8446 — The Transport Layer Security (TLS) Protocol Version 1.3",
+      "url": "https://datatracker.ietf.org/doc/html/rfc8446",
+      "locator": "Sekce 2 a 4 (TLS 1.3 Handshake a AEAD šifry)",
+      "kind": "RFC standard"
+    },
+    {
+      "title": "IETF RFC 5280 — Internet X.509 Public Key Infrastructure Certificate Profile",
+      "url": "https://datatracker.ietf.org/doc/html/rfc5280",
+      "locator": "Sekce 4.1 (Struktura certifikátu X.509 v3)",
+      "kind": "RFC standard"
+    },
+    {
+      "title": "NIST FIPS 197 (AES), FIPS 203 (ML-KEM) a FIPS 204 (ML-DSA)",
+      "url": "https://csrc.nist.gov/publications/fips",
+      "locator": "Standardy symetrické a postkvantové kryptografie",
+      "kind": "Standard NIST"
+    }
+  ],
+  "slides": [
+    {
+      "id": "crypto-objectives",
+      "title": "Cíle lekce a orientace v tématu",
+      "type": "objectives",
+      "role": "concept",
+      "content": {
+        "objectives": {
+          "intro": "Po skončení 45minutové lekce dokážeš:",
+          "items": [
+            {
+              "text": "Odlišit šifrování od kódování a hašování, vysvětlit Kerckhoffsův princip a roli AEAD v triádě CIA.",
+              "bloom": "porozumění"
+            },
+            {
+              "text": "Porovnat symetrické (AES, ChaCha20) a asymetrické šifry (RSA, ECC) a vybrat vhodný nástroj.",
+              "bloom": "analýza"
+            },
+            {
+              "text": "Ověřit certifikát X.509 v OpenSSL a vytvořit SSH klíč Ed25519 se správnými právy.",
+              "bloom": "aplikace"
+            },
+            {
+              "text": "Posoudit bezpečnost kryptografické konfigurace (TLS 1.3, PKI, PQC) podle metodiky úřadu NÚKIB v4.1.",
+              "bloom": "hodnocení"
+            }
+          ],
+          "driving_question": "Jak moderní kryptografie zaručí, že citlivá data na síti i na disku nikdo nepřečte ani nezmění — a proč samotné šifrování bez autentizace nestačí?"
+        }
+      },
+      "speaker_notes": {
+        "timing": "1 min",
+        "class_question": "Rychlá kontrola na úvod: Který z cílů se přímo týká každodenní správy Linux serverů a webů?",
+        "common_mistake": "Studenti vnímají kryptografii jen jako čistou matematiku bez vazby na SSH, TLS a konfiguraci serverů.",
+        "model_answer": "Třetí a čtvrtý cíl — práce s OpenSSL, SSH klíči Ed25519 a ověřování nastavení TLS podle požadavků úřadu NÚKIB."
+      }
+    },
+    {
+      "id": "crypto-1",
+      "title": "Kryptologie, kryptografie a šifrování: 3 klíčové definice",
+      "type": "table",
+      "layout": "split",
+      "role": "concept",
+      "content": {
+        "bullet_points": [
+          "<strong>Kryptologie</strong> zahrnuje <strong>kryptografii</strong> (návrh šifer a protokolů) a <strong>kryptoanalýzu</strong> (hledání slabin a prolamování bez klíče).",
+          "<strong>Šifrování</strong> obousměrně převádí otevřený text na šifrový pomocí tajného <strong>klíče</strong>; kódování klíč nepoužívá a hašování je jednosměrné."
+        ],
+        "table": {
+          "headers": [
+            "Proces",
+            "Princip a směr",
+            "Klíč",
+            "Hlavní účel v praxi"
+          ],
+          "rows": [
+            [
+              "Kódování",
+              "Obousměrný převod (Base64, UTF-8, QR)",
+              "Ne (veřejné pravidlo)",
+              "Přenositelnost dat (nulové utajení)"
+            ],
+            [
+              "Šifrování",
+              "Obousměrná transformace (AES, RSA)",
+              "Ano (tajný / soukromý)",
+              "Důvěrnost při přenosu i uložení"
+            ],
+            [
+              "Hašování",
+              "Jednosměrný otisk pevné délky (SHA-384, Argon2id)",
+              "Ne pro dešifrování",
+              "Integrita souborů, hesla, podpisy"
+            ]
+          ]
+        }
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Proč u hašování říkáme, že nelze provést „dešifrování hashe“, a jak útočník přesto získává slabá hesla z uniklé databáze?",
+        "common_mistake": "Maturanti mluví o „dešifrování hashe“ místo o slovníkovém či hrubosilovém hádání vstupu.",
+        "model_answer": "Hašování je jednosměrná funkce se ztrátou informace. Útočník hash nedešifruje, ale zkouší kandidáty hesel a porovnává výsledné otisky."
+      }
+    },
+    {
+      "id": "crypto-2",
+      "title": "Historie šifrování: Od Skytalé a Kerckhoffse po Enigmu",
+      "type": "blocks",
+      "role": "concept",
+      "content": {
+        "blocks_style": "timeline",
+        "blocks": [
+          {
+            "icon": "compass",
+            "tone": "neutral",
+            "badge": "Antika",
+            "title": "Transpozice (Skytalé) a substituce (Caesar)",
+            "text": "Spartská Skytalé měnila pořadí znaků na pásce. Caesarova šifra posouvala abecedu o pevný klíč k — snadno prolomitelná frekvenční analýzou."
+          },
+          {
+            "icon": "layers",
+            "tone": "info",
+            "badge": "Renesance",
+            "title": "Polyalfabetická Vigenèrova šifra",
+            "text": "Opakující se klíčové slovo rozmazávalo četnost znaků; v 19. století ji prolomili Charles Babbage a Friedrich Kasiski."
+          },
+          {
+            "icon": "shield-check",
+            "tone": "primary",
+            "badge": "1883 · Základ",
+            "title": "Kerckhoffsův princip",
+            "text": "Systém musí zůstat bezpečný i při znalosti algoritmu a hardwaru. Utajovaný smí být výhradně klíč (Security by obscurity selhává)."
+          },
+          {
+            "icon": "cpu",
+            "tone": "warning",
+            "badge": "2. sv. válka",
+            "title": "Strojová éra: Enigma a Bletchley Park",
+            "text": "Reflektor nikdy nezašifroval písmeno samo na sebe; spolu s rutinními hlášeními umožnil Rejewskému a Turingovi (stroj Bombe) prolomení."
+          }
+        ]
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Proč banky a stát používají veřejně popsaný algoritmus AES místo vlastní utajované firemní šifry?",
+        "common_mistake": "Studenti si myslí, že utajení zdrojového kódu zvýší bezpečnost, nebo že Spojenci vyhráli jen ukořistěním samotné Enigmy.",
+        "model_answer": "Dle Kerckhoffsova principu se algoritmus dříve či později odhalí reverzním inženýrstvím; veřejné šifry prověřily tisíce odborníků. U Enigmy rozhodly denní klíče, slabina reflektoru a známé fráze (Wetterbericht)."
+      }
+    },
+    {
+      "id": "crypto-4",
+      "title": "Kryptografie v triádě CIA: Důvěrnost i ochrana integrity",
+      "type": "table",
+      "layout": "split",
+      "role": "concept",
+      "content": {
+        "bullet_points": [
+          "Klasické šifrování chrání <strong>důvěrnost</strong>, ale bez autentizace může útočník bity šifrového textu nepozorovaně změnit.",
+          "Moderní praxe proto vyžaduje režimy <strong>AEAD</strong> (autentizované šifrování), kódy <strong>MAC</strong> a <strong>digitální podpisy</strong>."
+        ],
+        "table": {
+          "headers": [
+            "Pilíř triády CIA",
+            "Co garantuje",
+            "Role kryptografie"
+          ],
+          "rows": [
+            [
+              "Confidentiality (Důvěrnost)",
+              "Data přečte jen držitel klíče",
+              "AES, ChaCha20, RSA-OAEP, ECDH, ML-KEM"
+            ],
+            [
+              "Integrity (Integrita)",
+              "Data nebyla změněna jediným bitem",
+              "AEAD (AES-GCM, ChaCha20-Poly1305), HMAC, podpisy"
+            ],
+            [
+              "Availability (Dostupnost)",
+              "Oprávněný přístup k datům včas",
+              "Přímo ji nezajišťuje — ztráta klíče dostupnost zničí"
+            ]
+          ]
+        }
+      },
+      "speaker_notes": {
+        "timing": "2 min",
+        "class_question": "Může útočník změnit částku v zašifrovaném příkazu bance, pokud byla použita proudová šifra bez autentizačního tagu?",
+        "common_mistake": "Studenti předpokládají, že zašifrovaný text nelze bez znalosti klíče cíleně upravit.",
+        "model_answer": "Ano, bit-flipping útok překlopí vybrané bity šifrového textu. Proto úřad NÚKIB vyžaduje AEAD nebo schéma Encrypt-then-MAC."
+      }
+    },
+    {
+      "id": "crypto-5",
+      "title": "Symetrické šifrování: AES vs. ChaCha20",
+      "type": "table",
+      "layout": "split",
+      "role": "concept",
+      "content": {
+        "bullet_points": [
+          "Obě strany sdílejí <strong>jeden tajný klíč</strong>; přenos dosahuje rychlosti GB/s a 256bitový klíč je <strong>kvantově odolný</strong>.",
+          "Slabina: bezpečná distribuce klíčů na dálku — pro <code>N</code> účastníků roste počet párů kvadraticky <code>N·(N−1)/2</code>.",
+          "Zásadní riziko: zopakování stejného <strong>nonce</strong> v režimech GCM nebo ChaCha20 okamžitě kompromituje důvěrnost i integritu."
+        ],
+        "table": {
+          "headers": [
+            "Vlastnost",
+            "AES (blok 128 b)",
+            "ChaCha20-Poly1305"
+          ],
+          "rows": [
+            [
+              "Typ a klíč",
+              "Bloková (128 / 192 / 256 b)",
+              "Proudová (256 b, 96b nonce)"
+            ],
+            [
+              "Výkon a HW",
+              "Extrémní s instrukcemi AES-NI",
+              "Špičková v čistém SW (IoT, mobily)"
+            ],
+            [
+              "Bezpečný režim",
+              "AES-GCM (síť), AES-XTS (disky)",
+              "AEAD v TLS 1.3, WireGuard, SSH"
+            ],
+            [
+              "Zakázané použití",
+              "Mód ECB, neautentizované CBC",
+              "Opakované použití téhož nonce"
+            ]
+          ]
+        }
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Kolik unikátních symetrických klíčů potřebuje firma se 100 zaměstnanci, aby si každý psal důvěrně s každým?",
+        "common_mistake": "Studenti tipují 100 nebo 200 klíčů a přehlížejí kvadratický růst správy klíčů.",
+        "model_answer": "100 · 99 / 2 = 4 950 klíčů. Právě problém distribuce a správy klíčů vedl ke vzniku asymetrické kryptografie."
+      }
+    },
+    {
+      "id": "crypto-embed",
+      "title": "Simulace: AES-ECB vs. AES-GCM a MITM zásah",
+      "type": "embed",
+      "layout": "focus_media",
+      "role": "demo",
+      "content": {
+        "bullet_points": [
+          "Porovnej únik vzoru v zakázaném režimu <strong>AES-ECB</strong> s šumem v <strong>AES-256-GCM</strong> a otestuj podvržení 1 bitu (MITM)."
+        ],
+        "embed": {
+          "url": "/simulations/crypto-ecb-vs-gcm.html",
+          "title": "Simulace: AES-ECB vs. AES-GCM (vzor tučňáka a autentizační tag)"
+        }
+      },
+      "speaker_notes": {
+        "timing": "4 min",
+        "class_question": "Co se stane po kliknutí na „Podvrhnout 1 bit (MITM)“ v režimu ECB oproti režimu AES-GCM?",
+        "common_mistake": "Studenti si myslí, že změna jednoho bitu v šifrovém textu vždy vyvolá chybu dešifrování.",
+        "model_answer": "V ECB příjemce podvrh vůbec nepozná a přijme poškozený blok dat. V AES-GCM nesouhlasí 128bitový Authentication Tag a zpráva je okamžitě odmítnuta."
+      }
+    },
+    {
+      "id": "crypto-code-compare",
+      "title": "Bezpečná vs. zranitelná kryptografie v Pythonu",
+      "type": "code_compare",
+      "role": "demo",
+      "content": {
+        "code_compare": {
+          "left": {
+            "label": "Zranitelné: AES-ECB a učebnicové RSA",
+            "tone": "danger",
+            "language": "python",
+            "snippet": "# CHYBA 1: Režim ECB bez nonce a bez MAC\ncipher = Cipher(algorithms.AES(key), modes.ECB())\nct = cipher.encryptor().update(padded_data)\n\n# CHYBA 2: Deterministické RSA bez paddingu\nc = pow(m, e, n)  # Stejná zpráva = stejný výstup",
+            "notes": [
+              "Identické bloky dávají stejný šifrový text (únik vzoru).",
+              "Bez autentizačního tagu nelze odhalit úpravu dat (MITM).",
+              "Učebnicové RSA umožňuje slovníkový útok na krátké zprávy."
+            ]
+          },
+          "right": {
+            "label": "Správně: AES-256-GCM (AEAD) a RSA-OAEP",
+            "tone": "success",
+            "language": "python",
+            "snippet": "# SPRÁVNĚ 1: AEAD s unikátním 96b nonce\nnonce = os.urandom(12)\nct = AESGCM(key).encrypt(nonce, data, aad)\n\n# SPRÁVNĚ 2: RSA s náhodným paddingem OAEP\nct_key = pub.encrypt(key, padding.OAEP(\n    mgf=padding.MGF1(hashes.SHA256()),\n    algorithm=hashes.SHA256(), label=None))",
+            "notes": [
+              "AES-256-GCM spojuje důvěrnost i integritu (128b tag).",
+              "Každá zpráva dostane nový 96b nonce z CSPRNG.",
+              "RSA-OAEP šifruje jen klíč relace a přidává náhodnost."
+            ]
+          },
+          "takeaway": "Pro data používej vždy AEAD (AES-256-GCM nebo ChaCha20-Poly1305) s unikátním nonce; pro RSA výhradně padding OAEP/PSS."
+        }
+      },
+      "speaker_notes": {
+        "timing": "2 min",
+        "class_question": "Proč na pravé straně generujeme nonce funkcí os.urandom(12) a nikoli pevnou konstantou v kódu?",
+        "common_mistake": "Studenti uloží fixní nonce (např. b\"000000000000\") jako konstantu pro všechny zprávy.",
+        "model_answer": "Zopakování stejného nonce se stejným klíčem v AES-GCM odhalí XOR otevřených textů i interní autentizační klíč, čímž zničí celou ochranu AEAD."
+      }
+    },
+    {
+      "id": "crypto-6",
+      "title": "Symetrické šifrování v praxi: Nástroje pro hesla, cloud a disky",
+      "type": "blocks",
+      "role": "concept",
+      "content": {
+        "blocks_style": "bento",
+        "blocks": [
+          {
+            "icon": "key",
+            "tone": "primary",
+            "badge": "Hesla · .kdbx",
+            "title": "KeePass / KeePassXC",
+            "text": "Lokální správce hesel (.kdbx). Šifruje pomocí AES-256 nebo ChaCha20; klíč odvozuje z hlavního hesla přes Argon2id."
+          },
+          {
+            "icon": "cloud",
+            "tone": "info",
+            "badge": "Cloud · E2EE",
+            "title": "Cryptomator",
+            "text": "Klientské zero-knowledge šifrování pro cloud. Obsah souborů chrání AES-256-GCM a názvy souborů deterministickým AES-SIV."
+          },
+          {
+            "icon": "hard-drive",
+            "tone": "primary",
+            "badge": "FDE · Win/Linux",
+            "title": "BitLocker & LUKS (dm-crypt)",
+            "text": "Celodiskové šifrování v režimu AES-XTS (128/256 b), svázané s čipem TPM 2.0 ve Windows nebo s Argon2id v jádru Linuxu."
+          },
+          {
+            "icon": "shield-check",
+            "tone": "success",
+            "badge": "Kontejnery · XTS",
+            "title": "VeraCrypt",
+            "text": "Multiplatformní šifrované kontejnery i celé oddíly. Podporuje AES, Serpent i Twofish v diskovém módu XTS."
+          },
+          {
+            "icon": "archive",
+            "tone": "warning",
+            "badge": "Archivy · .7z",
+            "title": "Archiv 7-Zip (.7z)",
+            "text": "Používá AES-256-CBC bez autentizačního tagu (MAC/AEAD). Nutné zapnout šifrování názvů souborů a neukládat neověřené archivy."
+          }
+        ]
+      },
+      "speaker_notes": {
+        "timing": "2 min",
+        "class_question": "Ochrání BitLocker zapnutý a odemčený notebook, pokud jej uživatel nechá bez dozoru v učebně?",
+        "common_mistake": "Studenti zaměňují ochranu dat v klidu (data-at-rest) za ochranu běžícího odemčeného systému.",
+        "model_answer": "Ne — u běžícího OS jsou klíče v paměti RAM a disk je transparentně odemčený. BitLocker a LUKS chrání vypnuté nebo zamčené zařízení."
+      }
+    },
+    {
+      "id": "crypto-7",
+      "title": "Asymetrické šifrování a princip algoritmu RSA",
+      "type": "code_walkthrough",
+      "layout": "split",
+      "role": "demo",
+      "content": {
+        "bullet_points": [
+          "<strong>Veřejný klíč</strong> slouží k šifrování a ověření podpisu; <strong>soukromý klíč</strong> k dešifrování a vytváření podpisu.",
+          "<strong>RSA</strong> staví na obtížnosti faktorizace modulu <code>n = p · q</code> (dle úřadu NÚKIB min. <code>3072 b</code>).",
+          "Kvůli rychlosti se v praxi nasazuje <strong>hybridně</strong> (přenos symetrického klíče) se schématy <code>RSA-OAEP</code> a <code>RSA-PSS</code>."
+        ],
+        "code": {
+          "language": "python",
+          "highlight_lines": "2-5,8-9",
+          "steps": [
+            {
+              "lines": "2-4",
+              "label": "Volba prvočísel p, q a výpočet modulu n a phi(n)"
+            },
+            {
+              "lines": "5-6",
+              "label": "Veřejný exponent e a tajný inverzní exponent d"
+            },
+            {
+              "lines": "8-10",
+              "label": "Šifrování veřejným klíčem a dešifrování soukromým"
+            }
+          ],
+          "bug_hunt": {
+            "bug_lines": "9",
+            "hint": "Co se stane, když tímto řádkem zašifruješ krátkou odpověď ANO nebo NE?",
+            "fix_explanation": "Deterministické RSA bez paddingu vydá pro stejnou zprávu vždy shodný výstup; útočník si ANO/NE zašifruje sám a porovná. V praxi je povinné RSA-OAEP."
+          },
+          "snippet": "# Školní ukázka RSA (v praxi n >= 3072 b)\np, q = 61, 53\nn = p * q                # Veřejný modul = 3233\nphi = (p - 1) * (q - 1)  # Tajná hodnota = 3120\ne = 17                   # Veřejný klíč = (e, n)\nd = pow(e, -1, phi)      # Soukromý klíč = (d, n)\n\nm = 65                   # Otevřená zpráva (\"A\")\nc = pow(m, e, n)         # Šifrování -> 2790\nplain = pow(c, d, n)     # Dešifrování -> 65"
+        }
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Která hodnota v kódu tvoří veřejný klíč a co by útočník potřeboval k výpočtu soukromého exponentu d?",
+        "common_mistake": "Studenti pletou, kterým klíčem se šifruje pro důvěrnost (veřejným příjemce) a kterým se podepisuje (soukromým odesílatele).",
+        "model_answer": "Veřejný klíč je dvojice (e, n). K výpočtu d by útočník musel rozložit modul n zpět na prvočísla p a q a spočítat phi(n)."
+      }
+    },
+    {
+      "id": "crypto-8",
+      "title": "Navázání spojení: TCP 3-Way Handshake a TLS 1.3",
+      "type": "network_topology",
+      "layout": "split",
+      "role": "concept",
+      "content": {
+        "bullet_points": [
+          "<strong>TCP 3-Way Handshake (L4):</strong> Pakety <code>SYN → SYN+ACK → ACK</code> pouze navážou spojení — nic nešifrují.",
+          "<strong>TLS 1.3 (1-RTT):</strong> <code>ServerHello</code> je nešifrovaný, navazující <code>{Certifikát X.509 + CertificateVerify}</code> již šifrovaný.",
+          "<strong>Aplikační přenos:</strong> HTTP data proudí rychle symetrickou AEAD šifrou <code>AES-256-GCM</code> nebo <code>ChaCha20-Poly1305</code>."
+        ],
+        "diagram": {
+          "kind": "sequence",
+          "title": "TCP 3-Way Handshake + TLS 1.3 (1-RTT)",
+          "nodes": [
+            {
+              "id": "k",
+              "label": "Klient (Prohlížeč)",
+              "role": "client",
+              "tone": "primary"
+            },
+            {
+              "id": "s",
+              "label": "Server (spse.cz:443)",
+              "role": "server",
+              "tone": "info"
+            }
+          ],
+          "edges": [
+            {
+              "id": "e1",
+              "from": "k",
+              "to": "s",
+              "label": "TCP SYN (nešifrováno)",
+              "tone": "neutral"
+            },
+            {
+              "id": "e2",
+              "from": "s",
+              "to": "k",
+              "label": "TCP SYN + ACK",
+              "style": "dashed",
+              "tone": "neutral"
+            },
+            {
+              "id": "e3",
+              "from": "k",
+              "to": "s",
+              "label": "TCP ACK (spojení L4 navázáno)",
+              "tone": "neutral"
+            },
+            {
+              "id": "e4",
+              "from": "k",
+              "to": "s",
+              "label": "ClientHello (ECDHE / ML-KEM key_share)",
+              "tone": "primary"
+            },
+            {
+              "id": "e5",
+              "from": "s",
+              "to": "k",
+              "label": "ServerHello (key_share, nešifrováno)",
+              "style": "dashed",
+              "tone": "info"
+            },
+            {
+              "id": "e6",
+              "from": "s",
+              "to": "k",
+              "label": "{Certifikát X.509 + CertificateVerify + Finished}",
+              "style": "dashed",
+              "tone": "success"
+            },
+            {
+              "id": "e7",
+              "from": "k",
+              "to": "s",
+              "label": "{Finished} + HTTPS GET / (AES-256-GCM)",
+              "tone": "success"
+            }
+          ],
+          "steps": [
+            {
+              "label": "TCP 3-Way Handshake",
+              "description": "Nešifrované navázání spojení na 4. vrstvě (SYN, SYN+ACK, ACK)",
+              "activeNodes": [
+                "k",
+                "s"
+              ],
+              "activeEdges": [
+                "e1",
+                "e2",
+                "e3"
+              ]
+            },
+            {
+              "label": "Výmena klíčů TLS 1.3",
+              "description": "ClientHello a nešifrovaný ServerHello si vymění efemérní key_share (PFS)",
+              "activeNodes": [
+                "k",
+                "s"
+              ],
+              "activeEdges": [
+                "e4",
+                "e5"
+              ]
+            },
+            {
+              "label": "Šifrovaná autentizace serveru",
+              "description": "Certifikát X.509 a podpis CertificateVerify jdou v TLS 1.3 už šifrovaně",
+              "activeNodes": [
+                "k",
+                "s"
+              ],
+              "activeEdges": [
+                "e6"
+              ]
+            },
+            {
+              "label": "Šifrovaný HTTP přenos (AEAD)",
+              "description": "Klient potvrdí handshake a posílá aplikační data šifrou AES-256-GCM",
+              "activeNodes": [
+                "k",
+                "s"
+              ],
+              "activeEdges": [
+                "e7"
+              ]
+            }
+          ]
+        }
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Co uvidí útočník ve Wiresharku při navazování HTTPS spojení v TLS 1.3 a co už neuvidí?",
+        "common_mistake": "Studenti spojují TCP a TLS do jednoho kroku nebo tvrdí, že certifikát je v TLS 1.3 vždy čitelný.",
+        "model_answer": "Uvidí IP adresy, port 443, TCP 3-way handshake, ClientHello (včetně SNI bez ECH) a ServerHello. Certifikát, URL cestu i hesla už v TLS 1.3 neuvidí."
+      }
+    },
+    {
+      "id": "crypto-9",
+      "title": "Eliptické křivky (ECC) v protokolech SSH, HTTPS a FTPS",
+      "type": "terminal_output",
+      "layout": "split",
+      "role": "practice",
+      "content": {
+        "bullet_points": [
+          "<strong>ECC:</strong> <code>256b</code> klíč ECC poskytuje obdobnou bezpečnost jako <code>3072b</code> klíč RSA při výrazně nižší režii.",
+          "<strong>SSH (port 22) a SFTP:</strong> Jediný šifrovaný tunel; doporučený standard klíčů je <code>Ed25519</code>.",
+          "<strong>HTTPS (443) a FTPS (21/990):</strong> Využívají vrstvu TLS (<code>ECDHE</code>, <code>ECDSA</code>) — pozor: FTPS ≠ SFTP."
+        ],
+        "terminal": {
+          "command": "ssh-keygen -t ed25519 -C \"ja@spse.cz\" -f ~/.ssh/id_ed25519",
+          "prediction_prompt": "Který ze dvou vygenerovaných souborů nahraješ na server a jaká práva musí mít soukromý klíč?",
+          "reveal_output": true,
+          "output": "Generating public/private ed25519 key pair.\nYour identification has been saved in ~/.ssh/id_ed25519\nYour public key has been saved in ~/.ssh/id_ed25519.pub\nThe key fingerprint is:\nSHA256:pahxQnMa2iF8LNQ4DNzWyOB9pan28l6YR4sBM8sIFdM ja@spse.cz",
+          "highlight_patterns": [
+            {
+              "pattern": "id_ed25519.pub",
+              "label": "Veřejný klíč pro server",
+              "tone": "success"
+            },
+            {
+              "pattern": "SHA256:pahxQnMa2iF8LNQ4DNzWyOB9pan28l6YR4sBM8sIFdM",
+              "label": "Ověřený SHA-256 otisk klíče",
+              "tone": "info"
+            }
+          ],
+          "flag_anatomy": [
+            {
+              "flag": "-t ed25519",
+              "meaning": "Volba moderní eliptické křivky Ed25519"
+            },
+            {
+              "flag": "-C \"...\"",
+              "meaning": "Komentář pro identifikaci vlastníka klíče"
+            },
+            {
+              "flag": "-f ~/.ssh/id_ed25519",
+              "meaning": "Cílová cesta pro uložení páru klíčů"
+            }
+          ]
+        }
+      },
+      "speaker_notes": {
+        "timing": "2 min",
+        "class_question": "Jaký je hlavní rozdíl mezi FTPS a SFTP při nastavování pravidel na firewallu?",
+        "common_mistake": "Studenti nahrají na server soukromý klíč bez přípony .pub nebo zaměňují FTPS se SFTP.",
+        "model_answer": "Na server patří výhradně id_ed25519.pub (do ~/.ssh/authorized_keys); soukromý klíč zůstává lokálně s právy chmod 600. SFTP běží celé přes jediný port TCP/22, zatímco FTPS otevírá řídicí i pasivní datové porty."
+      }
+    },
+    {
+      "id": "crypto-10",
+      "title": "Digitální certifikáty a PKI: Řetězec důvěry",
+      "type": "table",
+      "layout": "split",
+      "role": "concept",
+      "content": {
+        "bullet_points": [
+          "<strong>Certifikát X.509</strong> svazuje identitu domény s jejím veřejným klíčem a nese digitální podpis certifikační autority (CA).",
+          "<strong>Řetězec důvěry:</strong> Offline chráněná <em>Root CA</em> podepisuje <em>Intermediate CA</em>, která vydává certifikáty serverům."
+        ],
+        "table": {
+          "headers": [
+            "Typ CA / certifikátu",
+            "Podepisuje",
+            "Důvěryhodnost",
+            "Nasazení v praxi"
+          ],
+          "rows": [
+            [
+              "Self-signed",
+              "Server sám sebou",
+              "Nikdo (varování prohlížeče)",
+              "Localhost, izolované školní laboratoře"
+            ],
+            [
+              "Doménová / interní CA",
+              "Firemní CA (např. AD CS)",
+              "Stanice s Root CA přes GPO",
+              "Intranet, interní portály, Wi-Fi 802.1X"
+            ],
+            [
+              "Veřejná CA",
+              "Let's Encrypt, DigiCert",
+              "Všechny OS a prohlížeče",
+              "Veřejné HTTPS weby, e-shopy, API"
+            ]
+          ]
+        }
+      },
+      "speaker_notes": {
+        "timing": "2 min",
+        "class_question": "Proč certifikační autority nevydávají certifikáty přímo z Root CA, ale používají Intermediate CA?",
+        "common_mistake": "Studenti u uživatelů schvalují výjimky pro self-signed certifikáty a učí je ignorovat varování proti MitM.",
+        "model_answer": "Soukromý klíč Root CA zůstává offline v HSM; při kompromitaci Intermediate CA ji lze odvolat bez nutnosti měnit kořenové certifikáty ve všech operačních systémech."
+      }
+    },
+    {
+      "id": "crypto-checkpoint",
+      "title": "Formativní checkpoint: Chyba certifikátu na intranetu",
+      "type": "checkpoint",
+      "role": "checkpoint",
+      "content": {
+        "checkpoint": {
+          "question": "Správce spustil interní web https://intranet.firma.local a prohlížeče hlásí nedůvěryhodný certifikát. Jaké řešení je systémově správné?",
+          "options": [
+            "Nasadit interní doménovou CA (AD CS), vydat certifikát se SAN intranet.firma.local a rozdat Root CA přes GPO",
+            "Požádat veřejnou autoritu Let's Encrypt o vydání certifikátu pro doménu .local",
+            "Nechat self-signed certifikát a napsat zaměstnancům návod, jak varování odkliknout",
+            "Vypnout HTTPS a provozovat interní portál přes nešifrované HTTP na portu 80"
+          ],
+          "correct_index": 0,
+          "correct_answer": "A — Interní doménová CA (AD CS) distribuovaná přes GPO",
+          "explanation": "Veřejné CA (včetně Let's Encrypt) nesmí vydávat certifikáty pro neveřejné domény (.local). Odklikávání varování učí uživatele ignorovat MitM útoky; správné řešení je interní PKI s důvěrou přes GPO."
+        }
+      },
+      "speaker_notes": {
+        "timing": "2 min",
+        "class_question": "Hlasujte na prstech 1–4. Proč možnost B (Let's Encrypt) technicky i pravidlově selže?",
+        "common_mistake": "Část třídy volí Let's Encrypt, protože je zdarma a automatizovaný, aniž by si všimla neveřejné TLD .local.",
+        "model_answer": "Veřejné CA dle pravidel CA/Browser Forum ověřují vlastnictví veřejné DNS domény — pro .local certifikát nevydají."
+      }
+    },
+    {
+      "id": "crypto-11",
+      "title": "Anatomie digitálního certifikátu X.509 v OpenSSL",
+      "type": "terminal_output",
+      "layout": "split",
+      "role": "practice",
+      "content": {
+        "bullet_points": [
+          "<strong>Subject & SAN:</strong> Identita serveru a seznam domén (prohlížeče ověřují primárně pole <code>SAN</code>).",
+          "<strong>Issuer & Validity:</strong> Vydávající CA a časové okno platnosti <code>Not Before – Not After</code>.",
+          "<strong>Public Key & Signature:</strong> Veřejný klíč serveru a podpis CA — soukromý klíč v certifikátu nikdy není."
+        ],
+        "terminal": {
+          "command": "openssl x509 -in spse.pem -noout -subject -issuer -dates -ext subjectAltName",
+          "prediction_prompt": "Podle kterého řádku ve výstupu poznáš, zda certifikát platí i pro subdoménu www.spse.cz?",
+          "reveal_output": true,
+          "output": "subject=CN = spse.cz\nissuer=C = US, O = Let's Encrypt, CN = E5\nnotBefore=Nov 15 00:00:00 2026 GMT\nnotAfter=Feb 13 23:59:59 2027 GMT\nX509v3 Subject Alternative Name:\n    DNS:spse.cz, DNS:www.spse.cz",
+          "highlight_patterns": [
+            {
+              "pattern": "DNS:spse.cz, DNS:www.spse.cz",
+              "label": "Rozšíření SAN (ověřované domény)",
+              "tone": "success"
+            },
+            {
+              "pattern": "Let's Encrypt, CN = E5",
+              "label": "Vydávající Intermediate CA",
+              "tone": "info"
+            },
+            {
+              "pattern": "notAfter=Feb 13 23:59:59 2027 GMT",
+              "label": "Konec platnosti certifikátu",
+              "tone": "warning"
+            }
+          ],
+          "flag_anatomy": [
+            {
+              "flag": "-in spse.pem",
+              "meaning": "Vstupní soubor certifikátu PEM"
+            },
+            {
+              "flag": "-noout",
+              "meaning": "Potlačí surový Base64 blok"
+            },
+            {
+              "flag": "-ext subjectAltName",
+              "meaning": "Vypíše povolené domény (SAN)"
+            }
+          ]
+        }
+      },
+      "speaker_notes": {
+        "timing": "2 min",
+        "class_question": "Když si útočník stáhne veřejný soubor spse.pem, může dešifrovat provoz studentů?",
+        "common_mistake": "Studenti se domnívají, že certifikát obsahuje i soukromý klíč serveru.",
+        "model_answer": "Nemůže — certifikát je veřejná vizitka s veřejným klíčem posílaná každému klientovi při TLS handshaku; soukromý klíč zůstává chráněn na serveru."
+      }
+    },
+    {
+      "id": "crypto-lab",
+      "title": "Laboratorní úkol: Inspekce X.509 a SSH klíč Ed25519",
+      "type": "lab_task",
+      "role": "practice",
+      "content": {
+        "lab_task": {
+          "goal": "Ověř platnost a SAN reálného certifikátu přes OpenSSL a bezpečně vygeneruj SSH klíč Ed25519.",
+          "environment": "Linux / WSL / macOS terminál (OpenSSL + OpenSSH)",
+          "time_minutes": 5,
+          "steps": [
+            "Stáhni a zobraz certifikát školního serveru: openssl s_client -connect spse.cz:443 -servername spse.cz </dev/null 2>/dev/null | openssl x509 -noout -issuer -dates -ext subjectAltName.",
+            "Zkontroluj vydavatele (Issuer), konec platnosti (notAfter) a seznam domén v poli SAN.",
+            "Vygeneruj nový SSH klíč Ed25519: ssh-keygen -t ed25519 -C \"student@spse.cz\" -f ~/.ssh/lab_ed25519.",
+            "Nastav přísná oprávnění na soukromý klíč (chmod 600 ~/.ssh/lab_ed25519) a ověř jeho SHA-256 otisk."
+          ],
+          "verification_command": "ls -l ~/.ssh/lab_ed25519 && ssh-keygen -lf ~/.ssh/lab_ed25519.pub",
+          "expected_result": "Práva soukromého klíče jsou -rw------- (600) a příkaz vypíše délku 256 b + SHA256 otisk (ED25519)."
+        }
+      },
+      "speaker_notes": {
+        "timing": "5 min",
+        "class_question": "Co udělá klient ssh, když má soukromý klíč ~/.ssh/lab_ed25519 příliš volná oprávnění (např. 644)?",
+        "common_mistake": "Studenti zapomenou parametr -servername (SNI) u openssl s_client nebo zkopírují na server soukromý klíč.",
+        "model_answer": "OpenSSH z bezpečnostních důvodů odmítne klíč s právy 644 použít (chyba „UNPROTECTED PRIVATE KEY FILE“). Parametr -servername je nutný na serverech s více weby na jedné IP adrese."
+      }
+    },
+    {
+      "id": "crypto-12",
+      "title": "Šifrování dnes: PFS, E2EE, čipy TPM a postkvantová éra",
+      "type": "blocks",
+      "role": "concept",
+      "content": {
+        "blocks_style": "editorial",
+        "blocks": [
+          {
+            "icon": "refresh",
+            "tone": "info",
+            "badge": "TLS 1.3 · SSH",
+            "title": "Perfect Forward Secrecy (PFS)",
+            "text": "V TLS 1.3 a SSH vzniká pro každou relaci efemérní klíč ECDHE. Budoucí krádež klíče serveru nedešifruje dříve zachycená data."
+          },
+          {
+            "icon": "lock",
+            "tone": "success",
+            "badge": "E2EE",
+            "title": "End-to-End šifrování (E2EE)",
+            "text": "Komunikaci (Signal, Proton) šifrují přímo koncová zařízení. Provozovatel serveru nemá klíče a vidí jen šifrovaný obsah."
+          },
+          {
+            "icon": "cpu",
+            "tone": "neutral",
+            "badge": "Hardware",
+            "title": "Hardwarová ochrana (TPM / HSM)",
+            "text": "Čipy TPM 2.0, Secure Enclave a moduly HSM střeží soukromé klíče uvnitř hardwaru — malware je nevyčte z RAM."
+          },
+          {
+            "icon": "atom",
+            "tone": "primary",
+            "badge": "NÚKIB v4.1",
+            "title": "Postkvantová kryptografie (PQC)",
+            "text": "Proti Shorovu algoritmu a hrozbě Harvest Now, Decrypt Later se nasazuje ML-KEM (ustanovení klíče) a ML-DSA (digitální podpis)."
+          }
+        ]
+      },
+      "speaker_notes": {
+        "timing": "2 min",
+        "class_question": "Proč nasazujeme hybridní ML-KEM už dnes, když velký kvantový počítač zatím neexistuje, a jak je na tom AES-256?",
+        "common_mistake": "Studenti se domnívají, že kvantový počítač zničí i symetrické AES-256 stejně snadno jako RSA.",
+        "model_answer": "Útočníci mohou šifrovaný provoz ukládat dnes a dešifrovat jej později (Harvest Now, Decrypt Later). Groverův algoritmus sníží bezpečnost AES-256 na 128 b, což zůstává bezpečné."
+      }
+    },
+    {
+      "id": "crypto-13",
+      "title": "Shrnutí: Doporučené vs. zakázané algoritmy (NÚKIB v4.1)",
+      "type": "blocks",
+      "role": "summary",
+      "content": {
+        "bullet_points": [
+          "Metodika <strong>NÚKIB v4.1 (2026)</strong> dle zákona č. 264/2025 Sb. — nikdy neprogramuj vlastní šifru, používej TLS 1.3 a AEAD."
+        ],
+        "blocks_style": "dos_donts",
+        "blocks": [
+          {
+            "icon": "check",
+            "tone": "success",
+            "badge": "Doporučeno · NÚKIB v4.1",
+            "title": "Schválené standardy",
+            "text": "Konfigurace pro aktuální nasazení:",
+            "items": [
+              "Symetrické: AES-256-GCM, AES-256-XTS (disky), ChaCha20-Poly1305",
+              "Asymetrické: RSA-OAEP / RSA-PSS ≥ 3072 b; ECDSA / ECDH ≥ 256 b (lépe ≥ 384 b)",
+              "Postkvantové (PQC): ML-KEM-1024 (hybridně) a podpis ML-DSA-87",
+              "Hašování a hesla: SHA-2 / SHA-3 ≥ 256 b (lépe ≥ 384 b); Argon2id + sůl ≥ 128 b"
+            ]
+          },
+          {
+            "icon": "alert",
+            "tone": "danger",
+            "badge": "Zakázáno · Zastaralé",
+            "title": "Vyřazené algoritmy",
+            "text": "Slabé prvky zakázané v produkci:",
+            "items": [
+              "DES, 3DES, RC4, režim AES-ECB a neautentizované CBC/CTR bez MAC",
+              "RSA-1024 a RSA-2048 (vyřazeno z minimálních požadavků NÚKIB)",
+              "Dlouhodobá tajemství (10+ let) chráněná pouze klasickým RSA/ECC bez PQC",
+              "MD5, SHA-1 a rychlý hash pro ukládání hesel bez soli a KDF"
+            ]
+          }
+        ]
+      },
+      "speaker_notes": {
+        "timing": "2 min",
+        "class_question": "Která dvě klíčová pravidla se změnila v metodice úřadu NÚKIB v4.1 oproti starším učebnicím (RSA a AES)?",
+        "common_mistake": "Studenti stále uvádějí RSA-2048 jako vyhovující minimum nebo zapomínají na diskový režim XTS.",
+        "model_answer": "Minimum pro RSA bylo zvýšeno na ≥ 3072 b (2048 b je vyřazeno) a u symetrických šifer se preferuje kvantově odolné AES-256 v režimu GCM (síť) nebo XTS (disky)."
+      }
+    }
+  ]
+}
