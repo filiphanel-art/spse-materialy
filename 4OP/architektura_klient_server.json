@@ -1,0 +1,862 @@
+{
+  "title": "Architektura Klient–Server",
+  "subject": "Operační systémy a počítačové sítě",
+  "author": "Mgr. Filip Hanel",
+  "target_class": "4. ročník IT",
+  "maturita_topic": 14,
+  "estimated_minutes": 60,
+  "driving_question": "Jak bezpečně oddělit prezentaci, logiku a data v modelu klient–server a vystavit web i soubory na AlmaLinuxu 10 a Windows Serveru?",
+  "template": "op2",
+  "op2_color_scheme": "white",
+  "sources": [
+    {
+      "title": "AlmaLinux OS 10 Documentation & Apache HTTP Server 2.4 Docs",
+      "url": "https://httpd.apache.org/docs/2.4/",
+      "locator": "Správa DNF, systemd, firewalld, SELinux, VirtualHost a .htaccess na AlmaLinuxu 10",
+      "kind": "Dokumentace OS a serveru"
+    },
+    {
+      "title": "Nginx Official Documentation — Event-Driven Architecture & Reverse Proxy",
+      "url": "https://nginx.org/en/docs/beginners_guide.html",
+      "locator": "Server Blocks, try_files a direktiva proxy_pass",
+      "kind": "Dokumentace serveru"
+    },
+    {
+      "title": "Microsoft Learn — Internet Information Services (IIS) & SMB 3.1.1",
+      "url": "https://learn.microsoft.com/en-us/iis/get-started/introduction-to-iis/iis-web-server-overview",
+      "locator": "Architektura http.sys, Application Pools, Site Bindings (SNI) a SMB3",
+      "kind": "Dokumentace Microsoft"
+    },
+    {
+      "title": "Samba Wiki & IETF RFC 959 (FTP) / RFC 4217 (FTPS) / OpenSSH SFTP",
+      "url": "https://wiki.samba.org/index.php/Setting_up_Samba_as_a_Standalone_Server",
+      "locator": "Konfigurace smb.conf, autentizace smbpasswd a srovnání FTP, FTPS a SFTP",
+      "kind": "Standardy a manuály"
+    }
+  ],
+  "slides": [
+    {
+      "id": "cs-1",
+      "title": "Architektura Klient–Server: Uživatel (Render), Logika a Data",
+      "type": "network_topology",
+      "layout": "split",
+      "role": "hook",
+      "content": {
+        "bullet_points": [
+          "<strong>Klient</strong> zahajuje komunikaci (Request) a zajišťuje <strong>interakci a vykreslení (Render UI)</strong>.",
+          "<strong>Server</strong> naslouchá jako démon na <code>IP:port</code>, vynucuje oprávnění, provádí <strong>logiku</strong> a chrání <strong>data</strong>.",
+          "Otázka: Proč kontrola ceny v e-shopu nesmí probíhat pouze v prohlížeči u klienta?"
+        ],
+        "diagram": {
+          "kind": "topology",
+          "direction": "LR",
+          "title": "Třívrstvá architektura Klient–Server",
+          "zones": [
+            {
+              "id": "t1",
+              "label": "1. Prezentační vrstva",
+              "tone": "primary",
+              "nodeIds": [
+                "k"
+              ]
+            },
+            {
+              "id": "t2",
+              "label": "2. Aplikační vrstva",
+              "tone": "info",
+              "nodeIds": [
+                "s"
+              ]
+            },
+            {
+              "id": "t3",
+              "label": "3. Datová vrstva",
+              "tone": "neutral",
+              "nodeIds": [
+                "db"
+              ]
+            }
+          ],
+          "nodes": [
+            {
+              "id": "k",
+              "label": "Klient (Prohlížeč)",
+              "sublabel": "Render UI (DOM)",
+              "role": "client",
+              "tone": "primary"
+            },
+            {
+              "id": "s",
+              "label": "Server (Apache / IIS)",
+              "sublabel": "Validace, Auth, API",
+              "role": "server",
+              "tone": "info"
+            },
+            {
+              "id": "db",
+              "label": "Databáze / Úložiště",
+              "sublabel": "PostgreSQL, SMB",
+              "role": "db",
+              "tone": "neutral"
+            }
+          ],
+          "edges": [
+            {
+              "id": "e1",
+              "from": "k",
+              "to": "s",
+              "label": "Request (HTTP / SMB)"
+            },
+            {
+              "id": "e2",
+              "from": "s",
+              "to": "db",
+              "label": "Dotaz / Zápis"
+            },
+            {
+              "id": "e3",
+              "from": "db",
+              "to": "s",
+              "label": "Surová data",
+              "style": "dashed"
+            },
+            {
+              "id": "e4",
+              "from": "s",
+              "to": "k",
+              "label": "Response (HTML / JSON)",
+              "style": "dashed"
+            }
+          ],
+          "steps": [
+            {
+              "label": "Požadavek klienta",
+              "description": "Klient odesílá HTTP/SMB požadavek aplikačnímu serveru",
+              "activeNodes": [
+                "k",
+                "s"
+              ],
+              "activeEdges": [
+                "e1"
+              ]
+            },
+            {
+              "label": "Ověření a práce s daty",
+              "description": "Server ověří oprávnění a komunikuje s databází či diskem",
+              "activeNodes": [
+                "s",
+                "db"
+              ],
+              "activeEdges": [
+                "e2",
+                "e3"
+              ]
+            },
+            {
+              "label": "Odpověď a vykreslení",
+              "description": "Server vrací zpracovanou odpověď klientovi k vykreslení",
+              "activeNodes": [
+                "s",
+                "k"
+              ],
+              "activeEdges": [
+                "e4"
+              ]
+            }
+          ]
+        }
+      },
+      "speaker_notes": {
+        "timing": "4 min",
+        "class_question": "Student naprogramoval e-shop, kde JavaScript v prohlížeči spočítá slevu a pošle výslednou cenu serveru k zaplacení. Co udělá útočník přes klávesu F12?",
+        "common_mistake": "Studenti zaměňují klientské vykreslování (rendering) za důvěryhodnou aplikační logiku, nebo tvrdí, že server sám navazuje spojení na klienta.",
+        "model_answer": "Klient je plně pod kontrolou uživatele — v DevTools nebo přes curl lze upravit odchozí HTTP požadavek a poslat cenu 1 Kč; kritická logika a přístup k datům proto musí běžet na serveru."
+      }
+    },
+    {
+      "id": "cs-2",
+      "title": "HTTP servery v praxi: Apache httpd, Nginx a Microsoft IIS",
+      "type": "table",
+      "role": "concept",
+      "content": {
+        "bullet_points": [
+          "<strong>HTTP server</strong> naslouchá na <code>80/TCP</code> (HTTP) a <code>443/TCP</code> (HTTPS; u HTTP/3 <code>443/UDP</code> QUIC) a vrací stavový kód.",
+          "Volba mezi <strong>Apache</strong>, <strong>Nginxem</strong> a <strong>IIS</strong> závisí na OS, potřebě <code>.htaccess</code> a počtu souběžných spojení."
+        ],
+        "table": {
+          "headers": [
+            "Vlastnost",
+            "Apache HTTP Server (httpd)",
+            "Nginx",
+            "Microsoft IIS"
+          ],
+          "rows": [
+            [
+              "Typická platforma",
+              "Linux (AlmaLinux httpd, Debian apache2)",
+              "Linux / BSD / kontejnery",
+              "Windows / Windows Server"
+            ],
+            [
+              "Architektura obsluhy",
+              "Modulární MPM (event / worker / prefork)",
+              "Asynchronní událostmi řízená (epoll)",
+              "Jaderný http.sys + procesy w3wp.exe"
+            ],
+            [
+              "Konfigurace ve složce",
+              "Ano (.htaccess — je-li povolen)",
+              "Ne (centrální konfigurace)",
+              "Ano (XML soubor web.config)"
+            ],
+            [
+              "Ideální nasazení",
+              "Sdílený webhosting, PHP aplikace",
+              "Vysoká zátěž, reverzní proxy, API brána",
+              "Firemní intranet, ASP.NET Core, AD"
+            ]
+          ]
+        }
+      },
+      "speaker_notes": {
+        "timing": "4 min",
+        "class_question": "Který server zvolíte pro firemní intranet napojený na přihlašování přes Active Directory (Kerberos) a který jako reverzní proxy před kontejnery v Linuxu?",
+        "common_mistake": "Studenti předpokládají, že se balíček Apache na AlmaLinuxu jmenuje apache2 stejně jako na Ubuntu/Debianu.",
+        "model_answer": "Pro Windows doménu a .NET je nativní volbou IIS; před linuxové mikroslužby a kontejnery se nasazuje event-driven Nginx."
+      }
+    },
+    {
+      "id": "cs-3",
+      "title": "Instalace a zprovoznění Apache (httpd) na AlmaLinuxu 10",
+      "type": "terminal_output",
+      "layout": "split",
+      "role": "demo",
+      "content": {
+        "bullet_points": [
+          "Na <strong>AlmaLinuxu 10</strong> (klon RHEL 10) nese balíček i služba Apache název <code>httpd</code>.",
+          "Službu povolíme (<code>enable --now</code>) a trvale otevřeme porty <code>80/TCP</code> a <code>443/TCP</code> ve <code>firewalld</code>.",
+          "Otázka: Služba <code>httpd</code> běží, ale z vedlejšího PC končí prohlížeč timeoutem. Který krok chyběl?"
+        ],
+        "terminal": {
+          "command": "sudo dnf install -y httpd && sudo systemctl enable --now httpd \\\n  && sudo firewall-cmd --permanent --add-service={http,https} \\\n  && sudo firewall-cmd --reload && sudo ss -tlnp | grep httpd",
+          "output": "Installed: httpd-2.4.62-4.el10.x86_64\nCreated symlink '/etc/systemd/system/multi-user.target.wants/httpd.service'.\nsuccess\nsuccess\nLISTEN 0   511   *:80   *:*   users:((\"httpd\",pid=2184,fd=4))",
+          "prediction_prompt": "Proč před příkazem ss -tlnp potřebujeme sudo a co vypíše poslední řádek?",
+          "reveal_output": true
+        }
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Co se stane po restartu serveru, pokud použijete firewall-cmd --add-service=http bez přepínače --permanent?",
+        "common_mistake": "Studenti zapomenou na --permanent, nebo naopak použijí --permanent bez následného firewall-cmd --reload (a spouští ss -p bez sudo, takže nevidí název procesu).",
+        "model_answer": "Bez --permanent zmizí pravidlo po restartu; s --permanent se zapíše na disk a v běžícím firewallu se projeví až po firewall-cmd --reload."
+      }
+    },
+    {
+      "id": "cs-4",
+      "title": "Hlavní konfigurace /etc/httpd/conf/httpd.conf na AlmaLinuxu 10",
+      "type": "code_walkthrough",
+      "layout": "split",
+      "role": "concept",
+      "content": {
+        "bullet_points": [
+          "Soubor <code>httpd.conf</code> určuje port, uživatele <code>apache</code> a výchozí kořen <code>/var/www/html</code>.",
+          "Moduly leží v <code>conf.modules.d/*.conf</code>, vlastní weby v <code>conf.d/*.conf</code>; syntaxi ověří <code>sudo apachectl configtest</code>.",
+          "Otázka: Proč v produkci nahrazujeme <code>Options Indexes</code> zápisem <code>Options -Indexes</code>?"
+        ],
+        "code": {
+          "language": "apache",
+          "highlight_lines": "2,6,8-11,15",
+          "snippet": "ServerRoot \"/etc/httpd\"\nListen 80\nInclude conf.modules.d/*.conf\nUser apache\nGroup apache\nServerTokens Prod\n\nDocumentRoot \"/var/www/html\"\n<Directory \"/var/www/html\">\n    Options -Indexes +FollowSymLinks\n    AllowOverride None\n    Require all granted\n</Directory>\n\nIncludeOptional conf.d/*.conf"
+        }
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Co se stane, když ve složce webu chybí soubor index.html a v httpd.conf necháte výchozí Options Indexes?",
+        "common_mistake": "Studenti upravují hlavní httpd.conf místo samostatných souborů v conf.d/ a nechávají zapnutý výpis obsahu adresáře (Directory Listing).",
+        "model_answer": "Apache vygeneruje veřejný seznam všech souborů v adresáři a může odhalit zálohy (.bak, .zip); volba -Indexes výpis zakáže (vrátí 403 Forbidden)."
+      }
+    },
+    {
+      "id": "cs-5",
+      "title": "Virtuální hostitelé: /etc/httpd/conf.d/vhost.conf na AlmaLinuxu 10",
+      "type": "code_walkthrough",
+      "layout": "split",
+      "role": "demo",
+      "content": {
+        "bullet_points": [
+          "<strong>Name-based VirtualHost</strong> rozliší více domén na jediné IP podle hlavičky <code>Host</code> (u HTTPS přes <code>SNI</code>).",
+          "Konfiguraci ukládáme do <code>/etc/httpd/conf.d/vhost.conf</code> a kontrolujeme přes <code>sudo httpd -S</code>.",
+          "Mimo <code>/var/www</code> (např. v <code>/srv/www</code>) vyžaduje SELinux štítek <code>httpd_sys_content_t</code>."
+        ],
+        "code": {
+          "language": "apache",
+          "highlight_lines": "1-4,12-14",
+          "snippet": "<VirtualHost *:80>\n    ServerName skola-projekt.cz\n    ServerAlias www.skola-projekt.cz\n    DocumentRoot \"/var/www/skola-projekt/public\"\n    ErrorLog \"/var/log/httpd/skola-error.log\"\n    CustomLog \"/var/log/httpd/skola-access.log\" combined\n    <Directory \"/var/www/skola-projekt/public\">\n        AllowOverride None\n        Require all granted\n    </Directory>\n</VirtualHost>\n<VirtualHost *:80>\n    ServerName intranet.skola-projekt.cz\n    DocumentRoot \"/var/www/intranet\"\n</VirtualHost>"
+        }
+      },
+      "speaker_notes": {
+        "timing": "4 min",
+        "class_question": "Nastavil jsi chmod 755 na složku /srv/mujweb, ale Apache na AlmaLinuxu 10 vrací 403 Forbidden. Proč a který web se zobrazí při zadání samotné IP adresy?",
+        "common_mistake": "Studenti nastavují nebezpečné chmod 777 místo kontroly SELinux kontextu pomocí ls -laZ.",
+        "model_answer": "SELinux blokuje čtení mimo /var/www bez typu httpd_sys_content_t (semanage fcontext + restorecon). Při přístupu přes IP vrátí Apache první načtený VirtualHost."
+      }
+    },
+    {
+      "id": "cs-6",
+      "title": "Soubor .htaccess na AlmaLinuxu 10: Povolení a výkonnostní daň",
+      "type": "code_walkthrough",
+      "layout": "split",
+      "role": "concept",
+      "content": {
+        "bullet_points": [
+          "<code>.htaccess</code> mění pravidla přímo ve složce webu bez práv roota, ale zpomaluje diskové I/O při každém dotazu.",
+          "Na AlmaLinuxu 10 jej výchozí <code>AllowOverride None</code> ignoruje — ve <code>vhost.conf</code> povolte <code>AllowOverride FileInfo AuthConfig</code>.",
+          "Otázka: Které řádky vynutí HTTPS a zablokují stažení souboru <code>.env</code>?"
+        ],
+        "code": {
+          "language": "apache",
+          "highlight_lines": "2-4,7-9",
+          "snippet": "# /var/www/skola-projekt/public/.htaccess\n# (vyžaduje AllowOverride ve vhost.conf)\nRewriteEngine On\nRewriteCond %{HTTPS} !=on\nRewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]\n\nErrorDocument 404 /chyba404.html\n<FilesMatch \"^\\.(env|git|htpasswd)\">\n    Require all denied\n</FilesMatch>"
+        }
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Student nahrál .htaccess se záměrnou chybou syntaxe, aby ověřil jeho načítání, ale web dál běží bez chyby 500. Co to dokazuje?",
+        "common_mistake": "Studenti ladí regulární výrazy v .htaccess, aniž by zkontrolovali AllowOverride None v nadřazeném bloku <Directory>.",
+        "model_answer": "Apache soubor vůbec nečte kvůli AllowOverride None. Jakmile je AllowOverride povolen, syntaktická chyba v .htaccess okamžitě vyvolá HTTP 500."
+      }
+    },
+    {
+      "id": "cs-7",
+      "title": "Microsoft IIS: Application Pool, NTFS oprávnění a Site Bindings",
+      "type": "code_walkthrough",
+      "layout": "split",
+      "role": "demo",
+      "content": {
+        "bullet_points": [
+          "Každý web v IIS izolujeme do vlastního <strong>Application Poolu (<code>w3wp.exe</code>)</strong> a složce udělíme NTFS práva pro <code>IIS AppPool\\EshopPool</code>.",
+          "Ekvivalentem VirtualHostu jsou <strong>Site Bindings</strong>: <code>IP + Port + Host name</code> (u HTTPS se zapnutým <strong>Require SNI</strong>).",
+          "Otázka: Proč IIS odmítne spustit druhý web na portu 80 s prázdným polem Host name?"
+        ],
+        "code": {
+          "language": "powershell",
+          "highlight_lines": "4-5,7-8,10-11",
+          "snippet": "Install-WindowsFeature -Name Web-Server -IncludeManagementTools\nImport-Module WebAdministration\n\nNew-WebAppPool -Name \"EshopPool\"\nNew-WebAppPool -Name \"IntranetPool\"\n\nNew-Website -Name \"EshopWeb\" -PhysicalPath \"C:\\inetpub\\eshop\" `\n    -ApplicationPool \"EshopPool\" -Port 80 -HostHeader \"eshop.firma.local\"\n\nNew-Website -Name \"IntranetWeb\" -PhysicalPath \"C:\\inetpub\\intranet\" `\n    -ApplicationPool \"IntranetPool\" -Port 80 -HostHeader \"intranet.firma.local\""
+        }
+      },
+      "speaker_notes": {
+        "timing": "4 min",
+        "class_question": "Proč v IIS nestačí jen vytvořit web s vlastním Application Poolem, ale kontrolujeme i NTFS oprávnění složky, a proč nesmí zůstat HostHeader prázdný?",
+        "common_mistake": "Studenti mění porty na 8080/8081 místo vyplnění Host name v Bindings, nebo nedají identitě IIS AppPool\\EshopPool právo čtení na složku mimo C:\\inetpub\\wwwroot.",
+        "model_answer": "Bez HostHeaderu koliduje vazba *:80 s Default Web Site; s vyplněným HostHeaderem směruje http.sys provoz podle hlavičky Host a proces w3wp.exe čte soubory pod virtuální identitou svého poolu."
+      }
+    },
+    {
+      "id": "cs-8",
+      "title": "Nginx: Asynchronní architektura, reverzní proxy a load balancing",
+      "type": "network_topology",
+      "layout": "split",
+      "role": "concept",
+      "content": {
+        "bullet_points": [
+          "<strong>Nginx</strong> řeší problém <strong>C10k</strong> (přes 10 000 souběžných spojení) neblokující smyčkou <code>epoll</code> v několika Worker procesech.",
+          "Před aplikacemi v Node.js, Pythonu, Go či .NET Core slouží jako <strong>reverzní proxy</strong>, <strong>TLS terminátor</strong> a <strong>load balancer</strong>.",
+          "Otázka: Čím se liší <em>reverzní proxy</em> od školní <em>dopředné proxy</em>?"
+        ],
+        "diagram": {
+          "kind": "topology",
+          "direction": "LR",
+          "title": "Nginx jako reverzní proxy a load balancer",
+          "zones": [
+            {
+              "id": "ext",
+              "label": "Klienti (Internet)",
+              "tone": "primary",
+              "nodeIds": [
+                "k1",
+                "k2"
+              ]
+            },
+            {
+              "id": "srv",
+              "label": "Server (AlmaLinux 10)",
+              "tone": "info",
+              "nodeIds": [
+                "ngx",
+                "fs",
+                "a1",
+                "a2"
+              ]
+            }
+          ],
+          "nodes": [
+            {
+              "id": "k1",
+              "label": "Prohlížeč 1",
+              "role": "client",
+              "tone": "primary"
+            },
+            {
+              "id": "k2",
+              "label": "Prohlížeč 2",
+              "role": "client",
+              "tone": "primary"
+            },
+            {
+              "id": "ngx",
+              "label": "Nginx Proxy",
+              "sublabel": "TLS 1.3 + statika",
+              "role": "server",
+              "tone": "success"
+            },
+            {
+              "id": "fs",
+              "label": "/usr/share/nginx",
+              "sublabel": "Statické soubory",
+              "role": "db",
+              "tone": "neutral"
+            },
+            {
+              "id": "a1",
+              "label": "Node.js 1",
+              "sublabel": "127.0.0.1:3000",
+              "role": "process",
+              "tone": "info"
+            },
+            {
+              "id": "a2",
+              "label": "Node.js 2",
+              "sublabel": "127.0.0.1:3001",
+              "role": "process",
+              "tone": "info"
+            }
+          ],
+          "edges": [
+            {
+              "id": "e1",
+              "from": "k1",
+              "to": "ngx",
+              "label": "HTTPS :443"
+            },
+            {
+              "id": "e2",
+              "from": "k2",
+              "to": "ngx",
+              "label": "HTTPS :443"
+            },
+            {
+              "id": "e3",
+              "from": "ngx",
+              "to": "fs",
+              "label": "/assets/*"
+            },
+            {
+              "id": "e4",
+              "from": "ngx",
+              "to": "a1",
+              "label": "proxy_pass",
+              "style": "dashed"
+            },
+            {
+              "id": "e5",
+              "from": "ngx",
+              "to": "a2",
+              "label": "proxy_pass",
+              "style": "dashed"
+            }
+          ]
+        }
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Proč nevystavíme aplikaci v Node.js nebo Pythonu přímo do internetu na portu 443, ale předřazujeme před ni Nginx?",
+        "common_mistake": "Studenti zaměňují dopřednou proxy (reguluje odchozí přístup klientů ven) a reverzní proxy (stojí před interními servery).",
+        "model_answer": "Nginx efektivně odbaví TLS 1.3 šifrování, kompresi, statické soubory, rate-limiting a rozloží zátěž mezi více aplikačních procesů na localhostu."
+      }
+    },
+    {
+      "id": "cs-9",
+      "title": "Nginx na AlmaLinuxu 10: Server Block a SELinux proxy_pass",
+      "type": "code_walkthrough",
+      "layout": "split",
+      "role": "demo",
+      "content": {
+        "bullet_points": [
+          "Virtuální weby (<strong>Server Blocks</strong>) ukládáme do <code>/etc/nginx/conf.d/*.conf</code> a ověřujeme přes <code>sudo nginx -t</code>.",
+          "<strong>SELinux na AlmaLinuxu 10:</strong> Pro přeposílání přes <code>proxy_pass</code> musíme povolit <code>sudo setsebool -P httpd_can_network_connect 1</code>.",
+          "Otázka: Jaký stavový kód vrátí Nginx, když backend na portu <code>3000</code> spadne nebo jej zablokuje SELinux?"
+        ],
+        "code": {
+          "language": "nginx",
+          "highlight_lines": "1-3,10-13",
+          "snippet": "server {\n    listen 80;\n    server_name api.skola-projekt.cz;\n    root /usr/share/nginx/skola;\n    index index.html;\n\n    location / {\n        try_files $uri $uri/ =404;\n    }\n    location /api/ {\n        proxy_pass http://127.0.0.1:3000/;\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;\n    }\n}"
+        }
+      },
+      "speaker_notes": {
+        "timing": "4 min",
+        "class_question": "Backend na 127.0.0.1:3000 odpovídá na lokální curl, nginx -t hlásí syntax is ok, ale prohlížeč dostává 502 Bad Gateway. Co na AlmaLinuxu 10 zkontrolujete jako první?",
+        "common_mistake": "Studenti vypínají celý SELinux příkazem setenforce 0 místo trvalého povolení booleanu httpd_can_network_connect.",
+        "model_answer": "V /var/log/nginx/error.log najdeme Permission denied při connect() na 127.0.0.1:3000; řešením je sudo setsebool -P httpd_can_network_connect 1."
+      }
+    },
+    {
+      "id": "cs-10",
+      "title": "HTTP klienti: Renderovací jádra prohlížečů a diagnostika přes curl",
+      "type": "blocks",
+      "role": "concept",
+      "content": {
+        "bullet_points": [
+          "O chování webu rozhoduje <strong>renderovací a JS jádro</strong> — Chrome, Edge, Brave i Opera sdílejí stejný engine <strong>Blink</strong>."
+        ],
+        "blocks_style": "bento",
+        "blocks": [
+          {
+            "icon": "zap",
+            "tone": "primary",
+            "badge": "Blink + V8",
+            "title": "Chromium (Chrome, Edge)",
+            "text": "Nejrozšířenější jádro (~70 % trhu). Edge přidává integraci s Entra ID / AD a firemní IE Mode."
+          },
+          {
+            "icon": "compass",
+            "tone": "info",
+            "badge": "WebKit + JSC",
+            "title": "Apple Safari (macOS / iOS)",
+            "text": "Povinné jádro na macOS a iOS s přísnou ochranou soukromí (ITP) a nízkou spotřebou energie."
+          },
+          {
+            "icon": "globe",
+            "tone": "warning",
+            "badge": "Gecko + SpiderMonkey",
+            "title": "Mozilla Firefox",
+            "text": "Jediné plně nezávislé open-source jádro mimo Blink a WebKit; důležité pro kontrolu standardů."
+          },
+          {
+            "icon": "terminal",
+            "tone": "success",
+            "badge": "CLI diagnostika",
+            "title": "Řádkoví klienti: curl, wget a Invoke-WebRequest",
+            "text": "Bez vykreslování DOM okamžitě ověří HTTP stavový kód, hlavičky přesměrování i TLS certifikát přímo ze serveru.",
+            "code": "curl -I https://api.skola-projekt.cz  # -> HTTP/2 200, server: nginx, strict-transport-security",
+            "span": "full"
+          }
+        ]
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Vývojář otestoval web v Chrome, Edge, Brave a Opeře. Proč mu uživatelé iPhonu (Safari) a Firefoxu hlásí chybu zobrazení a jak bez prohlížeče ověříte hlavičku Location u 301?",
+        "common_mistake": "Studenti považují Chrome a Edge za nezávislá jádra a při diagnostice stahují celé HTML místo přepínače curl -I (HEAD).",
+        "model_answer": "Všechny čtyři prohlížeče používají Blink; je nutné otestovat také WebKit a Gecko. Hlavičky a přesměrování vypíše příkaz curl -I -v https://domena.cz."
+      }
+    },
+    {
+      "id": "cs-11",
+      "title": "Souborový server SMB (Samba) na AlmaLinuxu 10",
+      "type": "code_walkthrough",
+      "layout": "split",
+      "role": "demo",
+      "content": {
+        "bullet_points": [
+          "<strong>Samba</strong> sdílí soubory přes <strong>SMB 2.1 / 3.1.1</strong> na portu <code>445/TCP</code>; staré <code>SMBv1</code> zakazujeme.",
+          "Uživatele založíme v Linuxu i v Sambě (<code>smbpasswd -a</code>), nastavíme <code>chmod 2775</code>, SELinux <code>samba_share_t</code> a <code>firewalld</code>.",
+          "Otázka: Proč se uživatel vytvořený jen příkazem <code>useradd</code> do Samby nepřihlásí?"
+        ],
+        "code": {
+          "language": "ini",
+          "highlight_lines": "2-4,6-10,12-15",
+          "snippet": "[global]\n    workgroup = SPSE\n    server min protocol = SMB2_10\n    smb encrypt = desired\n\n[vyuka]\n    path = /srv/samba/vyuka\n    read only = no\n    valid users = @studenti\n\n# Příprava práv, SELinuxu, účtu a firewallu na AlmaLinuxu 10:\n# sudo chmod 2775 /srv/samba/vyuka && sudo chgrp studenti /srv/samba/vyuka\n# sudo semanage fcontext -a -t samba_share_t \"/srv/samba/vyuka(/.*)?\"\n# sudo restorecon -Rv /srv/samba/vyuka && sudo smbpasswd -a novak\n# sudo firewall-cmd --permanent --add-service=samba && sudo firewall-cmd --reload"
+        }
+      },
+      "speaker_notes": {
+        "timing": "4 min",
+        "class_question": "Proč nestačí linuxové heslo v /etc/shadow a které vrstvy rozhodují o tom, zda člen skupiny @studenti zapíše soubor do /srv/samba/vyuka?",
+        "common_mistake": "Studenti zapomenou zavolat smbpasswd -a nebo neřeší průnik práv smb.conf, POSIX oprávnění složky (chmod/chgrp) a SELinux typu samba_share_t.",
+        "model_answer": "Protokol SMB používá vlastní autentizační haše spravované přes smbpasswd. Zápis projde jen tehdy, když jej povolují smb.conf, práva adresáře na disku i SELinux."
+      }
+    },
+    {
+      "id": "cs-12",
+      "title": "Připojení k SMB serveru: Klient Windows vs. Klient Linux",
+      "type": "code_compare",
+      "role": "practice",
+      "content": {
+        "bullet_points": [
+          "K témuž SMB 3.1.1 sdílení přistupují stanice Windows přes UNC cestu a Linux přes <code>smbclient</code> nebo jaderný modul <code>cifs</code>."
+        ],
+        "code_compare": {
+          "left": {
+            "label": "Windows 11 / Server (PowerShell)",
+            "tone": "primary",
+            "language": "powershell",
+            "snippet": "# Připojení síťového disku Z:\nNew-SmbMapping -LocalPath \"Z:\" `\n  -RemotePath \"\\\\192.168.10.50\\vyuka\" `\n  -UserName \"novak\" -Persistent $true\n\n# Kontrola verze SMB a šifrování\nGet-SmbConnection | Select-Object `\n  ServerName, ShareName, Dialect, Encrypted",
+            "notes": [
+              "Alternativou v CMD je net use Z: \\\\192.168.10.50\\vyuka.",
+              "Ve výpisu ověřujeme Dialect 3.1.1 a zapnuté Encrypted."
+            ]
+          },
+          "right": {
+            "label": "AlmaLinux 10 (cifs-utils & /etc/fstab)",
+            "tone": "success",
+            "language": "bash",
+            "snippet": "# Jednorázový výpis a připojení\nsmbclient -L //192.168.10.50 -U novak\nsudo chmod 600 /etc/samba/.creds\n\n# Trvalý záznam v /etc/fstab:\n//192.168.10.50/vyuka /mnt/vyuka cifs \\\n  credentials=/etc/samba/.creds,vers=3.1.1,_netdev 0 0",
+            "notes": [
+              "Soubor /etc/fstab má práva 0644 — heslo patří do .creds (0600).",
+              "Volba _netdev odloží připojení až po startu sítě."
+            ]
+          },
+          "takeaway": "Heslo nikdy nepíšeme přímo do /etc/fstab (čitelný všemi uživateli); ukládáme jej do souboru credentials= s právy 0600."
+        }
+      },
+      "speaker_notes": {
+        "timing": "4 min",
+        "class_question": "Kdo všechno na linuxovém počítači si může přečíst /etc/fstab a co se stane při startu serveru, když u síťového disku vynecháte parametr _netdev?",
+        "common_mistake": "Studenti píší password=TajneHeslo přímo do /etc/fstab a vynechávají _netdev, což zablokuje start OS před nahozením síťové karty.",
+        "model_answer": "/etc/fstab je čitelný pro každého lokálního uživatele (0644), proto přihlašovací údaje chráníme v souboru vlastněném rootem s chmod 600 a přidáváme _netdev."
+      }
+    },
+    {
+      "id": "cs-13",
+      "title": "Přenos souborů po síti: Srovnání FTP, FTPS a SFTP",
+      "type": "table",
+      "role": "concept",
+      "content": {
+        "bullet_points": [
+          "Klasické <strong>FTP (RFC 959)</strong> posílá jméno, heslo i soubory v otevřeném textu — na LAN je okamžitě zachytí Wireshark.",
+          "<strong>FTPS</strong> přidává TLS ke dvoukanálovému FTP, zatímco <strong>SFTP</strong> běží v jediném SSH tunelu na portu <code>22/TCP</code>."
+        ],
+        "table": {
+          "headers": [
+            "Vlastnost",
+            "FTP (klasické)",
+            "FTPS (FTP over TLS)",
+            "SFTP (SSH File Transfer)"
+          ],
+          "rows": [
+            [
+              "Šifrování přenosu",
+              "Žádné (otevřený text — rizikové)",
+              "TLS 1.2 / 1.3 (certifikát X.509)",
+              "SSH tunel (AES-GCM / ChaCha20, Ed25519)"
+            ],
+            [
+              "Výchozí porty (TCP)",
+              "21 (řídicí) + 20 nebo pasivní porty",
+              "21 (AUTH TLS) / 990 + pasivní porty",
+              "Jediný port 22/TCP pro příkazy i data"
+            ],
+            [
+              "Průchod přes NAT a FW",
+              "Komplikovaný (2 kanály, PORT/PASV)",
+              "Složitý (firewall nevidí do TLS PASV)",
+              "Bezproblémový (jediné TCP spojení)"
+            ],
+            [
+              "Démon na AlmaLinuxu 10",
+              "vsftpd (nedoporučeno bez TLS)",
+              "vsftpd / proftpd s certifikátem",
+              "Vestavěný sshd (OpenSSH)"
+            ]
+          ]
+        }
+      },
+      "speaker_notes": {
+        "timing": "4 min",
+        "class_question": "Na čerstvě nainstalovaném AlmaLinuxu 10 běží jen SSH server a na firewallu je otevřen port 22/TCP. Můžete na něj ihned bezpečně nahrát soubory webu?",
+        "common_mistake": "Maturanti si pletou zkratky FTPS a SFTP, nebo tvrdí, že SFTP znamená Simple FTP.",
+        "model_answer": "Ano, ihned přes SFTP — jde o subsystém démona sshd na portu 22/TCP, takže nevyžaduje instalaci vsftpd ani otevírání pasivních portů."
+      }
+    },
+    {
+      "id": "cs-14",
+      "title": "Aktivní vs. Pasivní režim FTP: Proč spojení za NATem zamrzne?",
+      "type": "network_topology",
+      "layout": "split",
+      "role": "concept",
+      "content": {
+        "bullet_points": [
+          "<strong>Aktivní FTP (<code>PORT</code>):</strong> Datový kanál otevírá server z portu <code>20</code> zpět na klienta → klientský NAT/firewall jej zahodí.",
+          "<strong>Pasivní FTP (<code>PASV</code> / <code>EPSV</code>):</strong> Server otevře pasivní port (např. <code>40025</code>) a obě spojení navazuje klient směrem ven.",
+          "Otázka: Přihlášení projde (<code>230</code>), ale <code>ls</code> skončí timeoutem. Kde je příčina?"
+        ],
+        "diagram": {
+          "kind": "sequence",
+          "title": "Aktivní (PORT) vs. Pasivní (EPSV) FTP přes NAT",
+          "nodes": [
+            {
+              "id": "k",
+              "label": "Klient za NATem",
+              "role": "client",
+              "tone": "primary"
+            },
+            {
+              "id": "fw",
+              "label": "NAT klienta",
+              "role": "router",
+              "tone": "warning"
+            },
+            {
+              "id": "s",
+              "label": "FTP Server",
+              "role": "server",
+              "tone": "info"
+            }
+          ],
+          "edges": [
+            {
+              "id": "e1",
+              "from": "k",
+              "to": "s",
+              "label": "[PORT] Řídicí :21 (PORT :51200)"
+            },
+            {
+              "id": "e2",
+              "from": "s",
+              "to": "fw",
+              "label": "[PORT] Data :20 → :51200 (BLOK)",
+              "style": "dashed",
+              "tone": "danger"
+            },
+            {
+              "id": "e3",
+              "from": "k",
+              "to": "s",
+              "label": "[PASV] Řídicí :21 (EPSV)"
+            },
+            {
+              "id": "e4",
+              "from": "s",
+              "to": "k",
+              "label": "[PASV] 229 Port :40025",
+              "style": "dashed"
+            },
+            {
+              "id": "e5",
+              "from": "k",
+              "to": "s",
+              "label": "[PASV] Data ven → :40025 (OK)",
+              "tone": "success"
+            }
+          ],
+          "steps": [
+            {
+              "label": "Aktivní FTP (selže za NATem)",
+              "description": "Server z portu 20 iniciuje příchozí spojení, které firewall/NAT klienta zablokuje",
+              "activeNodes": [
+                "k",
+                "fw",
+                "s"
+              ],
+              "activeEdges": [
+                "e1",
+                "e2"
+              ]
+            },
+            {
+              "label": "Pasivní FTP (projde přes NAT)",
+              "description": "Server oznámí port :40025 a i datové spojení otevírá klient směrem ven",
+              "activeNodes": [
+                "k",
+                "s"
+              ],
+              "activeEdges": [
+                "e3",
+                "e4",
+                "e5"
+              ]
+            }
+          ]
+        }
+      },
+      "speaker_notes": {
+        "timing": "4 min",
+        "class_question": "Správce nastavil ve vsftpd.conf pasv_min_port=40000 a pasv_max_port=40100, klient používá pasivní režim, ale výpis složky stále zamrzá. Na co správce zapomněl?",
+        "common_mistake": "Studenti přepnou klienta do pasivního režimu, ale zapomenou povolit rozsah 40000-40100/tcp ve firewalld na straně serveru.",
+        "model_answer": "Na firewallu serveru byl povolen jen port 21/TCP — je nutné přidat sudo firewall-cmd --permanent --add-port=40000-40100/tcp && sudo firewall-cmd --reload."
+      }
+    },
+    {
+      "id": "cs-15",
+      "title": "FTP / FTPS / SFTP klienti na Windows a Linuxu v praxi",
+      "type": "terminal_output",
+      "layout": "split",
+      "role": "demo",
+      "content": {
+        "bullet_points": [
+          "<strong>GUI klienti:</strong> <strong>WinSCP</strong> (Windows) a multiplatformní <strong>FileZilla</strong>.",
+          "<strong>CLI klienti:</strong> Vestavěné OpenSSH <code>sftp</code> funguje shodně v PowerShellu i Bashi; skriptování řeší <code>lftp</code> a <code>curl</code>.",
+          "Otázka: Čím se v relaci <code>sftp</code> liší <code>pwd</code> / <code>ls</code> od <code>lpwd</code> / <code>lls</code>?"
+        ],
+        "terminal": {
+          "command": "sftp -i ~/.ssh/id_ed25519 devops@192.168.10.50",
+          "output": "Connected to 192.168.10.50.\nsftp> pwd\nRemote working directory: /var/www/skola-projekt\nsftp> lpwd\nLocal working directory: /home/student/build\nsftp> put -r dist/* public/\nUploading dist/index.html to /var/www/skola-projekt/public/index.html\nsftp> bye",
+          "prediction_prompt": "Kam nahraje soubory příkaz put -r dist/* public/ při uvedených cestách pwd a lpwd?",
+          "reveal_output": true
+        }
+      },
+      "speaker_notes": {
+        "timing": "4 min",
+        "class_question": "Kolega ve Windows spustil v cmd.exe starý příkaz ftp 192.168.10.50, přihlásil se, ale dir zamrznul, přestože ve FileZille vše funguje. Proč?",
+        "common_mistake": "Studenti používají zastaralý ftp.exe ve Windows (neumí šifrování ani pasivní mód) a pletou si lokální (lpwd/lls) a vzdálenou (pwd/ls) cestu.",
+        "model_answer": "Historický ftp.exe otevírá aktivní režim (PORT) blokovaný firewallem; v PowerShellu i CMD má použít vestavěný příkaz sftp nebo WinSCP."
+      }
+    },
+    {
+      "id": "cs-16",
+      "title": "Architektonické shrnutí a návrhový scénář",
+      "type": "blocks",
+      "role": "summary",
+      "content": {
+        "bullet_points": [
+          "<strong>Scénář pro dvojice:</strong> Navrhněte na AlmaLinuxu 10 stack pro vývojářský tým — veřejné HTTPS API, sdílený LAN disk (Win + Linux) a nahrávání webu z domova za NATem."
+        ],
+        "blocks_style": "editorial",
+        "blocks": [
+          {
+            "icon": "globe",
+            "tone": "primary",
+            "badge": "80 / 443 TCP",
+            "title": "1. Web a API vrstva",
+            "text": "Nginx nebo Apache httpd s TLS 1.3 certifikátem X.509; u reverzní proxy na 127.0.0.1:3000 povolíme SELinux httpd_can_network_connect."
+          },
+          {
+            "icon": "hard-drive",
+            "tone": "info",
+            "badge": "445 TCP",
+            "title": "2. Sdílení souborů v LAN",
+            "text": "Samba s vynuceným SMB 3.1.1 a šifrováním (bez SMBv1), štítkem samba_share_t a připojením přes New-SmbMapping nebo mount.cifs (.creds 0600)."
+          },
+          {
+            "icon": "lock",
+            "tone": "success",
+            "badge": "22 TCP",
+            "title": "3. Vzdálený přenos přes NAT",
+            "text": "SFTP nad vestavěným sshd s klíči Ed25519 (WinSCP, sftp); prochází jediným TCP spojením bez komplikací s pasivními porty FTP."
+          }
+        ]
+      },
+      "speaker_notes": {
+        "timing": "4 min",
+        "class_question": "Obhajte svou volbu webového serveru, protokolu pro LAN úložiště a protokolu pro vzdálené nasazení z domácí sítě.",
+        "common_mistake": "Studenti navrhují nešifrované FTP pro nahrávání z domova nebo zapomínají na SELinux boolean u Nginx proxy.",
+        "model_answer": "1) Nginx na 443/TCP jako TLS reverzní proxy před Node.js (+ httpd_can_network_connect), 2) Samba SMB 3.1.1 na 445/TCP v LAN (+ samba_share_t), 3) SFTP přes sshd na 22/TCP s Ed25519 klíči."
+      }
+    }
+  ],
+  "learning_objectives": [
+    "Student rozliší prezentační, aplikační a datovou vrstvu klient–server a zdůvodní serverovou validaci dat.",
+    "Student nakonfiguruje Apache (httpd), Nginx reverzní proxy nebo IIS včetně VirtualHostů/Bindings a SELinuxu.",
+    "Student klasifikuje HTTP klienty podle jader (Blink, WebKit, Gecko) a ověří HTTP hlavičky příkazem curl -I.",
+    "Student nakonfiguruje server Samba (SMB 3.1.1) a porovná přenos souborů přes FTP, FTPS a SFTP za NATem."
+  ],
+  "exit_ticket": {
+    "question": "Který protokol zvolíte pro bezpečný přenos souborů na AlmaLinuxu 10 za NATem a co musíte v SELinuxu povolit pro Nginx reverse proxy?",
+    "options": [
+      "SFTP (22/TCP) přes SSH a pro Nginx reverse proxy boolean httpd_can_network_connect",
+      "Aktivní FTP (21/TCP + 20/TCP) a zakázání služby firewalld",
+      "Anonymní SMBv1 bez podpisu a chmod 777 na /etc/nginx",
+      "Nešifrované HTTP na portu 8080 s vypnutým SELinuxem"
+    ],
+    "correct_index": 0,
+    "answer": "A — SFTP běží v jediném šifrovaném SSH kanálu (22/TCP) bez problémů s NATem; Nginx jako proxy vyžaduje setsebool -P httpd_can_network_connect 1."
+  }
+}
