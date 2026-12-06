@@ -1,0 +1,770 @@
+{
+  "title": "Hašování, hesla a digitální podpis",
+  "subject": "Kybernetická bezpečnost",
+  "author": "Mgr. Filip Hanel",
+  "target_class": "4. ročník IT (maturanti)",
+  "maturita_topic": 17,
+  "estimated_minutes": 45,
+  "driving_question": "Jak kryptografický hash zaručí nezměněnost dat, ověří původ dokumentu a ubrání databázi hesel proti útokům na GPU?",
+  "template": "op2",
+  "op2_color_scheme": "white",
+  "sources": [
+    {
+      "title": "NÚKIB: Minimální požadavky na kryptografické algoritmy (verze 4.1, 2026)",
+      "url": "https://portal.nukib.gov.cz/storage/uploads/2026/03/04/doporuceni-kryptograficka-bezpecnost-v4-1_uid_69a8216e3deb1.pdf",
+      "locator": "Kapitola 5 (Hashovací funkce) a Kapitola 6 (Bezpečné ukládání hesel)",
+      "kind": "Metodika NÚKIB"
+    },
+    {
+      "title": "OWASP Password Storage Cheat Sheet",
+      "url": "https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html",
+      "locator": "Argon2id, scrypt, bcrypt, PBKDF2, Salt a Pepper",
+      "kind": "Metodika OWASP"
+    },
+    {
+      "title": "IETF RFC 9106 — Argon2 Memory-Hard Function for Password Hashing",
+      "url": "https://datatracker.ietf.org/doc/html/rfc9106",
+      "locator": "Specifikace Argon2d, Argon2i a Argon2id",
+      "kind": "RFC standard"
+    },
+    {
+      "title": "NIST FIPS 180-4 (SHA-2) a FIPS 202 (SHA-3 Standard: Permutation-Based Hash)",
+      "url": "https://csrc.nist.gov/publications/fips",
+      "locator": "Standardy kryptografických hashovacích funkcí",
+      "kind": "Standard NIST"
+    }
+  ],
+  "slides": [
+    {
+      "id": "hash-0b",
+      "title": "Cíle lekce a klíčová otázka",
+      "type": "objectives",
+      "role": "concept",
+      "content": {
+        "objectives": {
+          "intro": "Po skončení dnešní 45minutové lekce dokážeš:",
+          "items": [
+            {
+              "text": "Odlišit jednosměrné hashování od obousměrného šifrování a demonstrovat lavinový efekt i odolnost vůči kolizím.",
+              "bloom": "porozumění"
+            },
+            {
+              "text": "Vysvětlit roli hashování v pilíři Integrity triády CIA a zdůvodnit nasazení HMAC nebo digitálního podpisu.",
+              "bloom": "analýza"
+            },
+            {
+              "text": "Zakreslit a popsat schéma digitálního podpisu včetně přesného použití soukromého a veřejného klíče.",
+              "bloom": "aplikace"
+            },
+            {
+              "text": "Porovnat útoky na hesla (Brute-force, slovník, Rainbow Tables) a navrhnout obranu s Argon2id, solí a pepřem dle NÚKIB v4.1.",
+              "bloom": "hodnocení"
+            }
+          ],
+          "driving_question": "Jak kryptografický hash zaručí nezměněnost dat, ověří původ dokumentu a ubrání databázi hesel proti útokům na GPU?"
+        }
+      },
+      "speaker_notes": {
+        "timing": "2 min",
+        "class_question": "Rychlý vstupní check: když klikneš na „Zapomenuté heslo“, proč ti slušný web nikdy nepošle původní heslo e-mailem?",
+        "common_mistake": "Studenti odpovídají, že web heslo „nemůže poslat z bezpečnostních důvodů, i když ho v databázi rozšifruje“.",
+        "model_answer": "Správně navržený server tvé heslo vůbec nezná a neumí ho zpětně získat — ukládá pouze jednosměrný hash."
+      }
+    },
+    {
+      "id": "hash-1",
+      "title": "Co je hashování a čím se zásadně liší od šifrování?",
+      "type": "table",
+      "role": "concept",
+      "content": {
+        "bullet_points": [
+          "<strong>Kryptografická hashovací funkce</strong> <code>h = H(M)</code> převede libovolně velká data (slovo i 50GB ISO) na <strong>prakticky jedinečný otisk pevné délky</strong> (odolný vůči kolizím).",
+          "<strong>Zásadní rozdíl:</strong> Šifrování je <strong>obousměrné</strong> (s klíčem získáme původní data), hashování je <strong>jednosměrné</strong> — zpětně dešifrovat nelze."
+        ],
+        "table": {
+          "headers": [
+            "Vlastnost",
+            "Hashování (Hashing)",
+            "Šifrování (Encryption)"
+          ],
+          "rows": [
+            [
+              "Směr výpočtu",
+              "Striktně jednosměrný (vstup nelze z otisku zrekonstruovat)",
+              "Obousměrný (se správným klíčem vždy obnovíme vstup)"
+            ],
+            [
+              "Délka výstupu",
+              "Vždy pevná (např. SHA-256 = 256 b / 64 hex znaků)",
+              "Úměrná velikosti vstupních dat (10 GB → ~10 GB)"
+            ],
+            [
+              "Klíč",
+              "Základní hash klíč nemá (klíč používá až HMAC / Pepper)",
+              "Vyžaduje tajný symetrický nebo asymetrický klíč"
+            ],
+            [
+              "Primární cíl v CIA",
+              "Integrita (Integrity) — důkaz nezměněnosti dat",
+              "Důvěrnost (Confidentiality) — utajení obsahu dat"
+            ]
+          ]
+        }
+      },
+      "speaker_notes": {
+        "timing": "2 min",
+        "class_question": "Kdybychom zahashovali prázdný soubor a 50GB instalační obraz Linuxu pomocí SHA-256, jak se bude lišit délka výsledných otisků?",
+        "common_mistake": "Studenti u maturity používají obrat „rozšifrujeme hash hesla“ — to je hrubá odborná chyba.",
+        "model_answer": "Délka obou otisků je naprosto stejná: přesně 256 bitů (64 hexadecimálních znaků)."
+      }
+    },
+    {
+      "id": "hash-2",
+      "title": "Čtyři vlastnosti bezpečného hashe a lavinový efekt v praxi",
+      "type": "terminal_output",
+      "role": "demo",
+      "content": {
+        "bullet_points": [
+          "<strong>Determinističnost a rychlost:</strong> Stejný vstup dá vždy shodný otisk; rychlost je výhodou pro obecné hashe integrity, nikoliv pro KDF na hesla.",
+          "<strong>Jednosměrnost (Preimage resistance):</strong> Z otisku <code>h</code> nelze v reálném čase zrekonstruovat původní zprávu <code>M</code>.",
+          "<strong>Odolnost vůči kolizím:</strong> Nelze prakticky najít dva různé vstupy <code>M1 ≠ M2</code> se stejným otiskem <code>H(M1) = H(M2)</code>.",
+          "<strong>Lavinový efekt (Avalanche effect):</strong> Změna jediného bitu vstupu (<code>M</code> → <code>m</code>) překlopí přibližně 50 % bitů otisku."
+        ],
+        "terminal": {
+          "command": "printf \"Maturita2027\" | sha256sum && printf \"maturita2027\" | sha256sum",
+          "prediction_prompt": "Když změníme jen první znak M → m (rozdíl jediného bitu v ASCII), kolik procent výsledného 64znakového otisku se změní?",
+          "reveal_output": true,
+          "output": "3529d65f82829ab3ca2dae1d8bf414268ed0647edd9ddb00e31eb9f80ae66baa  -\n24ea36cb72c0df42421149543439a8835066fb6bc6d3c24563527fd7cadbf5cb  -",
+          "highlight_patterns": [
+            {
+              "pattern": "3529d65f",
+              "label": "Začátek SHA-256 pro Maturita2027",
+              "tone": "primary"
+            },
+            {
+              "pattern": "24ea36cb",
+              "label": "Zcela odlišný otisk po změně 1 bitu",
+              "tone": "warning"
+            }
+          ]
+        }
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Existují matematicky vůbec kolize u SHA-256, když vstupů je nekonečně mnoho a výstupů jen 2^256?",
+        "common_mistake": "Studenti tvrdí, že kolize u SHA-256 neexistují vůbec, nebo že rychlost je vždy žádoucí i u hesel.",
+        "model_answer": "Podle Dirichletova principu (principu holubníku) kolize nutně existují, ale prostor 2^256 je tak obrovský, že najít jedinou kolizi je výpočetně neproveditelné — otisk je tedy prakticky jedinečný."
+      }
+    },
+    {
+      "id": "hash-sim",
+      "title": "Simulace: Lavinový efekt a lámání hesel na GPU",
+      "type": "embed",
+      "layout": "focus_media",
+      "role": "demo",
+      "content": {
+        "bullet_points": [
+          "Otestuj živě <strong>lavinový efekt SHA-256</strong> na 256bitové mřížce a porovnej dobu prolomení <strong>MD5 / SHA-256 vs. Argon2id</strong> na RTX 4090."
+        ],
+        "embed": {
+          "url": "/simulations/hashing-avalanche-cracking.html",
+          "title": "Simulace: Lavinový efekt SHA-256 a kalkulátor prolomení hesel (RTX 4090)"
+        }
+      },
+      "speaker_notes": {
+        "timing": "4 min",
+        "class_question": "Přepni simulaci na Kalkulátor prolomení: o kolik řádů se změní čas prolomení 8znakového hesla při přechodu ze SHA-256 na Argon2id?",
+        "common_mistake": "Studenti podceňují výkon moderních GPU u rychlých hashů a přeceňují 8znaková hesla bez KDF.",
+        "model_answer": "RTX 4090 spočítá desítky miliard SHA-256 za sekundu (8 znaků padne za hodiny až minuty), zatímco paměťově náročný Argon2id omezí GPU na desítky pokusů/s — z hodin se stanou staletí."
+      }
+    },
+    {
+      "id": "hash-3",
+      "title": "Hashování v triádě CIA: Integrita dat (Integrity)",
+      "type": "blocks",
+      "role": "concept",
+      "content": {
+        "blocks_style": "bento",
+        "blocks": [
+          {
+            "icon": "shield-check",
+            "tone": "primary",
+            "badge": "CIA pilíř",
+            "title": "Cíl v CIA: Integrita dat",
+            "text": "Porovnání s důvěryhodným otiskem s praktickou jistotou odhalí, zda se soubor, paket či záznam změnil byť o jediný bit."
+          },
+          {
+            "icon": "disc",
+            "tone": "info",
+            "badge": "ISO & balíčky",
+            "title": "Ověření ISO obrazů a balíčků",
+            "text": "Po stažení obrazu Linuxu porovnáme lokální <code>sha256sum</code> s oficiálním otiskem výrobce a odhalíme chybu přenosu."
+          },
+          {
+            "icon": "git-branch",
+            "tone": "success",
+            "badge": "Git & ZFS",
+            "title": "Git, ZFS/Btrfs a forenzika",
+            "text": "Git identifikuje commity hashem obsahu i historie, ZFS/Btrfs odhalují tichou degradaci dat (bit-rot) a forenzika hashem dokládá neporušenost důkazů."
+          },
+          {
+            "icon": "shield-alert",
+            "tone": "warning",
+            "span": "full",
+            "badge": "Limit hashe",
+            "title": "Pozor na podvržení souboru i hashe",
+            "text": "Pokud útočník kompromituje web a vymění ISO i vypsaný SHA-256 otisk zároveň, prostý hash nestačí — nutný je HMAC nebo digitální podpis."
+          }
+        ]
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Stáhnete z napadeného zrcadla instalátor a zkontrolujete jeho SHA-256 podle tabulky na téže napadené stránce. Hash sedí — jste v bezpečí?",
+        "common_mistake": "Studenti považují prostý neověřený hash na stejné webové stránce za důkaz pravosti autora.",
+        "model_answer": "Nejste! Útočník přepsal soubor svým trojským koněm a na stránku vypsal SHA-256 svého trojského koně; proto distribuce podepisují soubor SHA256SUMS digitálním podpisem GPG."
+      }
+    },
+    {
+      "id": "hash-4",
+      "title": "Tři klíčová využití hashování v praxi",
+      "type": "blocks",
+      "role": "concept",
+      "content": {
+        "blocks_style": "list",
+        "blocks": [
+          {
+            "icon": "key",
+            "tone": "primary",
+            "badge": "Hesla",
+            "title": "Bezpečné ukládání a ověřování hesel v databázi",
+            "text": "Server ukládá jen pomalý solený hash, nikoliv otevřené či šifrované heslo. Při přihlášení vstup zahashuje a bezpečně porovná otisky."
+          },
+          {
+            "icon": "pen",
+            "tone": "info",
+            "badge": "Podpisy",
+            "title": "Digitální podpis dokumentů a certifikátů X.509",
+            "text": "Asymetrické algoritmy jsou pro velké soubory pomalé. Nejprve se spočítá rychlý hash a soukromým klíčem se podepíše jen krátký otisk."
+          },
+          {
+            "icon": "link",
+            "tone": "success",
+            "badge": "HMAC / HKDF",
+            "title": "Autentizační kódy zpráv (HMAC) a odvozování klíčů",
+            "text": "V protokolech TLS 1.3, IPsec a v tokenech JWT spojuje HMAC hashovací funkci s tajným klíčem pro současnou ochranu integrity i autenticity."
+          }
+        ]
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Proč mají hashovací funkce pro dokumenty (SHA-384) a funkce pro ukládání hesel (Argon2id) přesně opačný požadavek na rychlost výpočtu?",
+        "common_mistake": "Studenti v PHP či Pythonu použijí sha256(heslo) s argumentem, že „SHA-256 je přece bezpečný standard“.",
+        "model_answer": "U 10GB souboru či TLS paketu potřebujeme hash bleskově rychle; u hesel je rychlost nepřítel, protože umožní útočníkovi na GPU vyzkoušet miliardy hesel za sekundu."
+      }
+    },
+    {
+      "id": "hash-5",
+      "title": "Digitální podpis v praxi: Hash a asymetrický klíč",
+      "type": "network_topology",
+      "layout": "split",
+      "role": "concept",
+      "content": {
+        "bullet_points": [
+          "<strong>Podepisování (Alice):</strong> Dokument <code>M</code> projde <code>SHA-384</code> → otisk <code>H1</code> Alice podepíše svým <strong>soukromým klíčem</strong>.",
+          "<strong>Ověření (Bob):</strong> Bob obdrží čitelný dokument <code>M</code> i podpis <code>S</code>, spočítá <code>H2</code> a <strong>veřejným klíčem Alice</strong> získá <code>H1</code>.",
+          "<strong>Pozor:</strong> Shoda <code>H1 == H2</code> zaručí integritu, autenticitu a nepopiratelnost, ale <strong>podpis neutajuje obsah</strong> dokumentu."
+        ],
+        "diagram": {
+          "kind": "flow_state",
+          "direction": "TD",
+          "title": "Vytvoření a ověření digitálního podpisu",
+          "nodes": [
+            {
+              "id": "doc",
+              "label": "Dokument M",
+              "sublabel": "Alice · čitelný obsah",
+              "role": "state",
+              "tone": "primary",
+              "layer": 0
+            },
+            {
+              "id": "sig",
+              "label": "SHA-384 + Podpis S",
+              "sublabel": "Soukromý klíč Alice",
+              "role": "process",
+              "tone": "warning",
+              "layer": 1
+            },
+            {
+              "id": "bob_v",
+              "label": "Ověření podpisu S",
+              "sublabel": "Veřejný klíč Alice → H1",
+              "role": "process",
+              "tone": "info",
+              "layer": 2
+            },
+            {
+              "id": "bob_h",
+              "label": "Bob: SHA-384(M)",
+              "sublabel": "Výpočet otisku H2",
+              "role": "process",
+              "tone": "info",
+              "layer": 2
+            },
+            {
+              "id": "ok",
+              "label": "Shoda H1 == H2",
+              "sublabel": "Integrita + Autenticita",
+              "role": "state",
+              "tone": "success",
+              "layer": 3
+            }
+          ],
+          "edges": [
+            {
+              "id": "e1",
+              "from": "doc",
+              "to": "sig",
+              "label": "Otisk H1 + podpis",
+              "tone": "warning"
+            },
+            {
+              "id": "e2",
+              "from": "sig",
+              "to": "bob_v",
+              "label": "Podpis S sítí",
+              "tone": "info"
+            },
+            {
+              "id": "e3",
+              "from": "doc",
+              "to": "bob_h",
+              "label": "Dokument M (čitelný)",
+              "tone": "primary"
+            },
+            {
+              "id": "e4",
+              "from": "bob_v",
+              "to": "ok",
+              "label": "H1",
+              "tone": "success"
+            },
+            {
+              "id": "e5",
+              "from": "bob_h",
+              "to": "ok",
+              "label": "H2",
+              "tone": "success"
+            }
+          ],
+          "zones": [
+            {
+              "id": "z-alice",
+              "label": "Alice (odesílatel)",
+              "tone": "primary",
+              "nodeIds": [
+                "doc",
+                "sig"
+              ]
+            },
+            {
+              "id": "z-bob",
+              "label": "Bob (příjemce)",
+              "tone": "info",
+              "nodeIds": [
+                "bob_v",
+                "bob_h",
+                "ok"
+              ]
+            }
+          ],
+          "steps": [
+            {
+              "label": "1. Podpis u Alice",
+              "description": "Alice spočítá SHA-384(M) = H1 a podepíše otisk svým soukromým klíčem",
+              "activeNodes": [
+                "doc",
+                "sig"
+              ],
+              "activeEdges": [
+                "e1"
+              ]
+            },
+            {
+              "label": "2. Přenos M i S sítí",
+              "description": "K Bobovi cestuje jak samotný čitelný dokument M, tak připojený podpis S",
+              "activeNodes": [
+                "doc",
+                "sig",
+                "bob_v",
+                "bob_h"
+              ],
+              "activeEdges": [
+                "e2",
+                "e3"
+              ]
+            },
+            {
+              "label": "3. Ověření a shoda",
+              "description": "Bob veřejným klíčem Alice ověří S (získá H1) a porovná jej s vlastním H2",
+              "activeNodes": [
+                "bob_v",
+                "bob_h",
+                "ok"
+              ],
+              "activeEdges": [
+                "e4",
+                "e5"
+              ]
+            }
+          ]
+        }
+      },
+      "speaker_notes": {
+        "timing": "4 min",
+        "class_question": "Utajuje samotný digitální podpis obsah podepsané smlouvy před čtením cizí osobou na síti?",
+        "common_mistake": "Polovina maturantů zamění klíče u podpisu oproti šifrování, nebo tvrdí, že digitálně podepsané PDF nelze bez klíče otevřít.",
+        "model_answer": "Neutajuje! Dokument M cestuje k Bobovi čitelný (viz pravá větev diagramu), podpis S pouze připojuje ověřitelnou pečeť pravosti a integrity; pro důvěrnost musíme celek navíc zašifrovat."
+      }
+    },
+    {
+      "id": "hash-5b",
+      "title": "Formativní checkpoint: Klíče a důvěrnost u podpisu",
+      "type": "checkpoint",
+      "role": "checkpoint",
+      "content": {
+        "checkpoint": {
+          "question": "Alice posílá Bobovi digitálně podepsanou smlouvu PDF (bez šifrování). Kterým klíčem podpis vytvoří a může si text smlouvy přečíst útočník na síti?",
+          "options": [
+            "Podepíše soukromým klíčem Alice; útočník text přečte, ale nemůže ho nepozorovaně změnit",
+            "Podepíše veřejným klíčem Boba; útočník text smlouvy nepřečte",
+            "Podepíše veřejným klíčem Alice; obsah je automaticky zašifrován",
+            "Podepíše soukromým klíčem Boba; podpis chrání hlavně důvěrnost"
+          ],
+          "correct_index": 0,
+          "correct_answer": "A — Soukromý klíč Alice; obsah zůstává čitelný, ale chráněný proti změně",
+          "explanation": "Na rozdíl od šifrování (veřejný klíč příjemce) se podpis vytváří soukromým klíčem odesílatele a ověřuje jeho veřejným klíčem. Samotný podpis dokument nešifruje."
+        }
+      },
+      "speaker_notes": {
+        "timing": "2 min",
+        "class_question": "Hlasujte na prstech 1–4 (A–D) ještě před odkrytím odpovědi. Co kdyby útočník změnil v PDF jedinou číslici částky?",
+        "common_mistake": "Studenti si pletou směr klíčů ze šifrování (veřejný klíč příjemce) s digitálním podpisem (soukromý klíč odesílatele).",
+        "model_answer": "Změna jediné číslice změní Bobův vypočtený otisk H2 (lavinový efekt), takže H1 != H2 a ověření podpisu okamžitě selže."
+      }
+    },
+    {
+      "id": "hash-6",
+      "title": "Útoky na hashe hesel: Brute-force, slovník a Rainbow Tables",
+      "type": "table",
+      "role": "concept",
+      "content": {
+        "bullet_points": [
+          "Protože hash nelze „otočit zpět“, útočník po úniku databáze zkouší <strong>kandidáty hesel hashovat dopředu</strong> a hledá shodu s ukradeným otiskem.",
+          "Moderní grafická karta (RTX 4090) spočítá v nástroji <code>Hashcat</code> přes <strong>20 miliard prostých SHA-256 za jedinou sekundu</strong>."
+        ],
+        "table": {
+          "headers": [
+            "Typ útoku",
+            "Princip provedení útoku",
+            "Kdy je nejúčinnější / Jak se bránit"
+          ],
+          "rows": [
+            [
+              "Brute-force (hrubá síla)",
+              "Systematické zkoušení všech kombinací znaků (aaaa…zzzz)",
+              "Prolomí krátká hesla (< 10 znaků) u rychlých hashů → dlouhé passphrase + Argon2id"
+            ],
+            [
+              "Dictionary attack (slovníkový)",
+              "Zkouší miliony reálně uniklých hesel (rockyou.txt) + mutace (H3slo2026!)",
+              "Zničí lidsky předvídatelná hesla → zákaz uniklých hesel, správce hesel"
+            ],
+            [
+              "Rainbow Tables (duhové tabulky)",
+              "Předpočítané tabulky řetězců heslo ↔ hash s redukčními funkcemi",
+              "Okamžité prolomení nesolených hashů za milisekundy → zcela zničí unikátní sůl (Salt)"
+            ]
+          ]
+        }
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Dva uživatelé v e-shopu mají stejné heslo „Fotbal123“. Jak to pozná útočník v uniklé databázi bez soli, ještě než vůbec spustí Hashcat?",
+        "common_mistake": "Studenti si myslí, že Rainbow Table je jen obyčejný textový slovník bez matematických redukčních řetězců.",
+        "model_answer": "U obou uživatelů uvidí úplně identický řetězec hashe — jedním prolomením tak kompromituje všechny účty se stejným heslem najednou."
+      }
+    },
+    {
+      "id": "hash-7",
+      "title": "Obrana hesel: Jak fungují Salt (sůl) a Pepper (pepř)?",
+      "type": "table",
+      "role": "concept",
+      "content": {
+        "bullet_points": [
+          "<strong>Salt (sůl):</strong> Kryptograficky náhodná hodnota (<strong>≥ 128 bitů / 16 B dle NÚKIB</strong>) generovaná <strong>unikátně pro každé heslo</strong> a uložená v DB.",
+          "Díky soli mají dva uživatelé se stejným heslem <strong>zcela odlišný hash</strong> → předpočítané <strong>Rainbow Tables okamžitě selhávají</strong>.",
+          "<strong>Pepper (pepř):</strong> Tajný klíč aplikace (přes <code>HMAC</code>) uložený <strong>mimo databázi</strong> (konfigurace serveru, Vault, HSM) — chrání při SQL injection úniku DB."
+        ],
+        "table": {
+          "headers": [
+            "Vlastnost",
+            "Bez soli (nebezpečné)",
+            "Salt — Sůl (povinný základ)",
+            "Pepper — Pepř (extra vrstva)"
+          ],
+          "rows": [
+            [
+              "Unikátnost hodnoty",
+              "Žádná",
+              "Unikátní pro každé jedno heslo",
+              "Sdílený tajný klíč celé aplikace"
+            ],
+            [
+              "Musí být utajený?",
+              "—",
+              "Ne — ukládá se přímo do DB k hashi",
+              "Ano — striktně mimo DB (env / HSM)"
+            ],
+            [
+              "Proti čemu chrání?",
+              "Zranitelné vůči všemu",
+              "Ničí Rainbow Tables i hromadné lámání DB",
+              "Brání lámání hesel při samotné krádeži DB"
+            ]
+          ]
+        }
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Snižuje bezpečnost fakt, že sůl (Salt) leží nezašifrovaná v databázi hned vedle hashe a útočník si ji při úniku přečte?",
+        "common_mistake": "Studenti se snaží vymyslet jednu pevnou „tajnou sůl“ pro celý web — tím vytvořili pepř, ale stejná hesla mají stále shodné hashe.",
+        "model_answer": "Nesnižuje — úkolem soli není být tajná, ale zajistit unikátnost každého výpočtu, takže útočník nemůže použít předpočítané tabulky a musí lámat každý účet od nuly."
+      }
+    },
+    {
+      "id": "hash-7b",
+      "title": "SHA-256 vs. Argon2id se solí a pepřem",
+      "type": "code_compare",
+      "role": "practice",
+      "content": {
+        "code_compare": {
+          "left": {
+            "label": "Nebezpečné: SHA-256 + statická sůl + ==",
+            "tone": "danger",
+            "language": "python",
+            "snippet": "import hashlib\nSALT = \"pevná_sůl_pro_všechny\"\n\ndef uloz(heslo: str) -> str:\n    data = (heslo + SALT).encode()\n    return hashlib.sha256(data).hexdigest()\n\ndef over(db_hash: str, heslo: str) -> bool:\n    return uloz(heslo) == db_hash",
+            "notes": [
+              "GPU spočítá > 20 mld. SHA-256/s; statická sůl dává shodné otisky",
+              "Operátor == je zranitelný časovacím útokem (timing attack)"
+            ]
+          },
+          "right": {
+            "label": "Bezpečné: Argon2id + unikátní Salt + Pepper",
+            "tone": "success",
+            "language": "python",
+            "snippet": "import os, hmac, hashlib\nfrom argon2 import PasswordHasher\nPEP = os.environ[\"APP_PEPPER\"].encode()\nph = PasswordHasher(time_cost=3, memory_cost=65536)\n\ndef uloz(heslo: str) -> str:\n    p = hmac.new(PEP, heslo.encode(), hashlib.sha384)\n    return ph.hash(p.hexdigest())  # + 128b sůl\n\ndef over(db: str, heslo: str) -> bool:\n    p = hmac.new(PEP, heslo.encode(), hashlib.sha384)\n    return ph.verify(db, p.hexdigest())",
+            "notes": [
+              "Argon2id (64 MiB RAM) brzdí GPU; ph.hash() tvoří unikátní sůl",
+              "ph.verify() porovnává výsledné otisky v konstantním čase"
+            ]
+          },
+          "takeaway": "Rychlý SHA-256 patří na integritu dat; na hesla vždy použij Argon2id s unikátní solí a pepřem."
+        }
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Najdi v levé ukázce všechny 3 bezpečnostní chyby — proč nestačí jen vyměnit sha256 za sha512?",
+        "common_mistake": "Studenti přehlédnou časovací útok u operátoru == nebo záměnu statické soli za unikátní sůl.",
+        "model_answer": "1) Rychlý hash bez KDF, 2) sdílená statická sůl místo unikátní náhodné soli pro každý účet, 3) nekonstantní porovnání řetězců ==."
+      }
+    },
+    {
+      "id": "hash-8",
+      "title": "Argon2id a Pepper v Pythonu: Formát záznamu a kroky",
+      "type": "code_walkthrough",
+      "layout": "split",
+      "role": "demo",
+      "content": {
+        "bullet_points": [
+          "Řetězec <code>$argon2id$v=19$m=65536,t=3,p=4$&lt;salt&gt;$&lt;hash&gt;</code> v sobě nese algoritmus, parametry paměti, unikátní sůl i otisk.",
+          "<strong>Pepper</strong> navážeme přes <code>HMAC-SHA-384</code> z proměnné prostředí serveru, teprve poté vstup předáme knihovně <code>Argon2id</code>."
+        ],
+        "code": {
+          "language": "python",
+          "highlight_lines": "3-5,7-9,11-13",
+          "steps": [
+            {
+              "lines": "3-5",
+              "label": "Pepper mimo DB a parametry Argon2id"
+            },
+            {
+              "lines": "7-9",
+              "label": "HMAC s pepřem + unikátní 128b sůl"
+            },
+            {
+              "lines": "11-13",
+              "label": "Ověření v konstantním čase ph.verify()"
+            }
+          ],
+          "bug_hunt": {
+            "bug_lines": "4",
+            "hint": "Co se stane malému webovému serveru s 1 GiB RAM při memory_cost=2097152 (2 GiB) a 5 souběžných přihlášeních?",
+            "fix_explanation": "Parametr m=2 GiB na malém serveru vyčerpá paměť (OOM/DoS). Pro web proto volíme profil NÚKIB m=64 MiB (65536 KiB), t=3, p=4."
+          },
+          "snippet": "import os, hmac, hashlib\nfrom argon2 import PasswordHasher\nPEP = os.environ[\"APP_PEPPER\"].encode()  # Mimo DB!\nph = PasswordHasher(time_cost=3, memory_cost=65536,\n                    parallelism=4, salt_len=16)\n\ndef zahashuj(heslo: str) -> str:\n    p = hmac.new(PEP, heslo.encode(), hashlib.sha384)\n    return ph.hash(p.hexdigest())  # + 128b sůl\n\ndef over(v_db: str, zadane: str) -> bool:\n    p = hmac.new(PEP, zadane.encode(), hashlib.sha384)\n    return ph.verify(v_db, p.hexdigest())"
+        }
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Co označují parametry m=65536, t=3, p=4 a proč musíme při volbě m=2 GiB hlídat riziko OOM/DoS na malém webovém serveru?",
+        "common_mistake": "Studenti naslepo nastaví m=2 GiB na VPS s 1–2 GiB RAM (server spadne při pár souběžných přihlášeních), nebo u bcryptu zapomenou na 72B limit při pre-hashování (riziko oříznutí či NUL bajtu v raw digestu).",
+        "model_answer": "m = 64 MiB RAM na jeden výpočet, t = 3 průchody, p = 4 vlákna. Na malém webu volíme praktickou alternativu m=64 MiB, t=3, p=4 (oproti 2 GiB pro offline/velké servery) a rate-limiting."
+      }
+    },
+    {
+      "id": "hash-9",
+      "title": "Přehled algoritmů: Od MD5 a SHA-2/3 po Argon2id",
+      "type": "table",
+      "role": "concept",
+      "content": {
+        "bullet_points": [
+          "Vždy rozlišuj dvě rodiny: <strong>1) Rychlé kryptografické hashe</strong> (integrita, podpisy, TLS) vs. <strong>2) Pomalé KDF funkce pro hesla</strong>.",
+          "<strong>MD5 (128 b)</strong> a <strong>SHA-1 (160 b)</strong> mají prakticky prolomené kolize (útok <em>SHAttered</em>) — v bezpečnosti jsou zakázané."
+        ],
+        "table": {
+          "headers": [
+            "Algoritmus",
+            "Výstup / Konstrukce",
+            "Vhodnost a současný bezpečnostní stav"
+          ],
+          "rows": [
+            [
+              "MD5 / SHA-1",
+              "128 b / 160 b (Merkle–Damgård)",
+              "Prolomené kolize — zákaz pro podpisy, certifikáty i hesla"
+            ],
+            [
+              "SHA-2 (SHA-256, 384, 512)",
+              "256–512 b (Merkle–Damgård)",
+              "Standard pro integritu, TLS a podpisy (ne přímo na hesla)"
+            ],
+            [
+              "SHA-3 (Keccak) & BLAKE2",
+              "256–512 b (Sponge / HAIFA)",
+              "Moderní rychlé hashe odolné vůči length-extension útokům"
+            ],
+            [
+              "PBKDF2 (HMAC-SHA-256)",
+              "Nastavitelný ≥ 256 b (≥ 600 000 iterací)",
+              "Schválená alternativa NÚKIB v4.1 pro hesla (CPU-hard)"
+            ],
+            [
+              "bcrypt",
+              "184 b (Blowfish, limit 72 B)",
+              "Starší KDF — úřad NÚKIB v4.1 jej již neuvádí mezi schválenými"
+            ],
+            [
+              "scrypt & Argon2id",
+              "Nastavitelný ≥ 256 b (Memory-hard)",
+              "Špička pro ukládání hesel — vysoká RAM blokuje GPU/ASIC"
+            ]
+          ]
+        }
+      },
+      "speaker_notes": {
+        "timing": "2 min",
+        "class_question": "Proč má bcrypt skryté úskalí u dlouhých hesel (passphrase nad 72 bajtů) a proč je jeho výstup jen 184 bitů?",
+        "common_mistake": "Studenti slučují PBKDF2 a bcrypt do jedné kategorie, nebo při pre-hashování před bcryptem předají syrové bajty s NUL bajtem (0x00), což řetězec předčasně ukončí.",
+        "model_answer": "PBKDF2 je schválenou alternativou NÚKIB (při ≥ 600 000 iteracích), zatímco bcrypt má jen 184b výstup (< 256 b), 4 KiB paměti a tiše ořízne vstup po 72 bajtech (při pre-hashování je nutné kódovat např. do Base64/hex bez 0x00)."
+      }
+    },
+    {
+      "id": "hash-lab",
+      "title": "Laboratorní úkol: Ověření integrity a analýza Argon2id",
+      "type": "lab_task",
+      "role": "practice",
+      "content": {
+        "lab_task": {
+          "goal": "Ověř integritu staženého obrazu příkazem sha256sum -c + gpg --verify a rozklíčuj parametry řetězce Argon2id.",
+          "environment": "Linux Lab VM / terminál (bash, coreutils, gpg)",
+          "time_minutes": 3,
+          "steps": [
+            "Ověř integritu obrazu podle souboru kontrolních součtů: sha256sum -c SHA256SUMS.",
+            "Ověř pravost samotného souboru součtů podpisem autora: gpg --verify SHA256SUMS.gpg SHA256SUMS.",
+            "Rozlož databázový záznam $argon2id$v=19$m=65536,t=3,p=4$[salt]$[hash] a urči spotřebu RAM v MiB.",
+            "Vysvětli, proč krok 2 nelze vynechat, pokud soubor stahuješ z nezabezpečeného zrcadla."
+          ],
+          "verification_command": "sha256sum -c SHA256SUMS && gpg --verify SHA256SUMS.gpg SHA256SUMS",
+          "expected_result": "Soubor hlásí OK, GPG potvrdí platný podpis a parametr m=65536 odpovídá 64 MiB RAM na jeden výpočet."
+        }
+      },
+      "speaker_notes": {
+        "timing": "3 min",
+        "class_question": "Co ti přesně zaručí samotný příkaz sha256sum -c a jakou vrstvu navíc přidá gpg --verify?",
+        "common_mistake": "Studenti si myslí, že parametr m=65536 v Argon2id znamená 65 536 bajtů (64 KiB) místo 65 536 KiB (64 MiB).",
+        "model_answer": "sha256sum -c ověří jen integritu vůči lokálnímu souboru SHA256SUMS; teprve gpg --verify potvrdí autenticitu, že seznam vydal skutečný autor. Jednotkou m v Argon2id je KiB, takže 65536 = 64 MiB."
+      }
+    },
+    {
+      "id": "hash-10",
+      "title": "Doporučení NÚKIB (v4.1, 2026): Správná praxe vs. Časté chyby",
+      "type": "blocks",
+      "role": "summary",
+      "content": {
+        "blocks_style": "dos_donts",
+        "blocks": [
+          {
+            "icon": "check",
+            "tone": "success",
+            "badge": "DO · NÚKIB v4.1",
+            "title": "Schválená praxe a parametry",
+            "text": "Minimální požadavky úřadu NÚKIB (v4.1, 2026) pro produkční systémy:",
+            "items": [
+              "Integrita a podpisy: SHA-2 / SHA-3 / BLAKE2 s výstupem ≥ 256 b (kvantově odolné ≥ 384 b)",
+              "Hesla (1. volba): Argon2id (t=1, m=2 GiB, p=4 nebo pro web t=3, m=64 MiB, p=4)",
+              "Alternativy KDF: scrypt (N=131 072, r=8, p=1) nebo PBKDF2-HMAC-SHA-256 (≥ 600 000 iterací)",
+              "Vždy unikátní sůl ≥ 128 b (16 B), výstup ≥ 256 b a tajný Pepper mimo databázi"
+            ]
+          },
+          {
+            "icon": "alert",
+            "tone": "danger",
+            "badge": "DON’T · Chyby",
+            "title": "Zakázané postupy a rizika",
+            "text": "Chyby vedoucí k okamžité kompromitaci hesel nebo výpadku serveru:",
+            "items": [
+              "Používat prolomené MD5 / SHA-1 nebo rychlý SHA-256 přímo pro ukládání hesel",
+              "Sdílet jednu statickou sůl napříč databází nebo ukládat Pepper do stejné DB",
+              "Nasazovat bcrypt bez řešení 72B limitu (vyřazen ze seznamu úřadu NÚKIB v4.1)",
+              "Nastavit m=2 GiB na malém webovém serveru bez limitu souběžných loginů (OOM/DoS)"
+            ]
+          }
+        ]
+      },
+      "speaker_notes": {
+        "timing": "2 min",
+        "class_question": "Při auditu školního e-shopu najdeš sha1($heslo). Jak bezpečně migruješ stávající uživatele na Argon2id bez okamžitého resetu všech hesel?",
+        "common_mistake": "Studenti navrhnou pouze nahradit SHA-1 za SHA-512 bez soli a bez KDF, nebo zapomenou na OOM riziko parametru m=2 GiB na malém serveru.",
+        "model_answer": "Stávající SHA-1 otisky ihned obalíme vrstvou Argon2id(sha1_hash) (s profilem m=64 MiB, t=3, p=4 pro web) a při příštím úspěšném přihlášení uživatele záznam čistě přepočítáme přímo na Argon2id(heslo). U starších systémů s bcryptem pozor na 72B limit i NUL bajt při pre-hashování."
+      }
+    }
+  ],
+  "learning_objectives": [
+    "Student jasně rozliší jednosměrné hashování od obousměrného šifrování a demonstruje lavinový efekt i odolnost vůči kolizím.",
+    "Student vysvětlí roli hashování při zajištění Integrity v triádě CIA a zdůvodní, kdy je nutné přejít od prostého hashe k HMAC nebo digitálnímu podpisu.",
+    "Student zakreslí a popíše schéma vytvoření a ověření digitálního podpisu včetně přesného použití soukromého a veřejného klíče.",
+    "Student porovná útoky Brute-force, slovníkový útok a Rainbow Tables a navrhne obranu kombinující unikátní Salt, serverový Pepper a paměťově náročný Argon2id dle NÚKIB v4.1."
+  ],
+  "exit_ticket": {
+    "question": "Při auditu školního e-shopu najdeš v kódu ukládání hesla přes sha1($heslo). Která náhrada splňuje doporučení NÚKIB v4.1?",
+    "options": [
+      "Argon2id s unikátní náhodnou solí ≥ 128 b (výstup ≥ 256 b) a ideálně serverovým Pepperem mimo DB",
+      "Pouze nahradit sha1() za sha512() bez soli, protože SHA-512 je kvantově odolný",
+      "Zašifrovat hesla algoritmem AES-256 a klíč uložit do stejné databázové tabulky",
+      "Přidat ke všem heslům jednu pevnou sůl a spočítat dvakrát SHA-1"
+    ],
+    "correct_index": 0,
+    "answer": "A — sha1($heslo) má 3 chyby: prolomený rychlý algoritmus, chybějící unikátní sůl a absenci paměťově náročné KDF. Náhradou dle NÚKIB v4.1 je Argon2id s unikátní ≥ 128b solí."
+  }
+}
